@@ -1,0 +1,31 @@
+schema_version: '1.0'
+definition_id: study_reporting
+definition_version: '1.0.0'
+cohorts:
+  - definition_id: training_measurements
+    name: Training measurements
+    hypothesis: Review results can be summarized across recorded size ranges.
+    study_metadata:
+      # The sole requirement supplies module/version to every entry below.
+      terminology_requirements:
+        - module: study_reporting
+          version: '1.0.0'
+      inclusion_criteria:
+        - name: training_examination
+          concepts:
+            - {kind: examination, name: training_measurement_exam}
+      analysis_definitions:
+        - name: review_by_size
+          status: ready
+          unit_finding: training_measurement
+          # A single predicate, or a list of predicates, is an `all` rule.
+          inclusion: {classification: training_diameter, descriptor: training_diameter_mm, operator: ge, value: 10}
+          groups:
+            - name: from_10_below_20_mm
+              rule: {classification: training_diameter, descriptor: training_diameter_mm, operator: lt, value: 20}
+            - name: at_least_20_mm
+              rule: {classification: training_diameter, descriptor: training_diameter_mm, operator: ge, value: 20}
+          endpoints:
+            - name: review_passed
+              positive: {classification: training_result, operator: eq, value: training_passed}
+              negative: {classification: training_result, operator: eq, value: training_failed}

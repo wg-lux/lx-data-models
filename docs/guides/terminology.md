@@ -219,9 +219,9 @@ API tests must configure their test root before importing modules that register 
 
 Bundle listings include `package_kind` (`null` when unclassified). ZIP uploads
 with an `lx-package.json` that disagrees with `config.yaml` are rejected with
-HTTP 400. Verified channel packages are installed through
-`lx_dtypes.packages.install_channel_package`. See
-[package kinds and channels](package-kinds.md).
+HTTP 400. Install published releases from named sources with
+`lx-dtypes-kb-registry install-channel`. See the
+[package channel configuration](package-kinds.md#configure-and-install-from-a-channel).
 
 ## Runtime behaviour and errors
 

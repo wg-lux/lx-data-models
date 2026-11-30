@@ -640,3 +640,31 @@ def test_descriptor_sources_merge_additions_but_reject_scalar_type_conflicts():
     choice.numerical_descriptors = {"boolean": 0}
     with pytest.raises(ValueError, match="Conflicting host"):
         _rebuild_descriptor_fixture(host, finding, record)
+
+
+def test_host_numeric_descriptor_survives_save_edit_and_clear():
+    host, finding, choice, record = _descriptor_host_fixture()
+    host.dtypes_record = record.model_dump(mode="json")
+
+    for value in (0.0, 8.0, None):
+        choice.numerical_descriptors = {
+            "number": {"min": 0.0, "max": 20.0, "mean": 10.0, "value": value},
+        }
+        rebuilt = _rebuild_descriptor_fixture(host, finding)
+        descriptors = {
+            item.classification_choice_descriptor: item.descriptor_value
+            for item in rebuilt.patient_findings[0]
+            .patient_finding_classifications[0]
+            .patient_finding_classification_choices[0]
+            .patient_finding_classification_choice_descriptors
+        }
+        expected = {
+            "text": "local wording",
+            "integer": 2,
+            "boolean": False,
+            "selection": ["one", "two"],
+        }
+        if value is not None:
+            expected["number"] = value
+        assert descriptors == expected
+        host.dtypes_record = rebuilt.model_dump(mode="json")

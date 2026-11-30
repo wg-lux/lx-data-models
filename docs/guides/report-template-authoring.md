@@ -92,7 +92,7 @@ These are the few file terms you need:
 | `classification` | A question or measurement about that observation |
 | `classification_choice` | An allowed answer to that question |
 | detail value (`classification_choice_descriptor`) | A number or text that an answer needs, such as a dose in mg; the unit is fixed |
-| `required: true` | Staff must answer this; the report shows it as missing until they do |
+| `required: true` on a classification | Require an answer on each recorded occurrence of the finding. An explicitly authored validator for the same field takes precedence. |
 | `multiple_allowed: true` | The observation can be recorded several times, such as one entry per drug given |
 | `report_finding` | Which observation and questions this template presents |
 | `report_template_section` | A group of observations shown together under one heading |
@@ -121,6 +121,7 @@ provide the intended ColoReg release and its dependencies.
 ```yaml
 name: my_study
 version: '0.1.0'
+package_kind: report_templates
 modules: []
 depends_on:
 - coloreg
@@ -141,6 +142,7 @@ resection. It belongs in `report_templates.yml`:
 ```yaml
 - model: report_finding
   name: my_study_resection_questions
+  name_de: Fragen zur Resektion
   finding: coloreg_polyp_resection
   required: false
   multiple_allowed: true
@@ -161,6 +163,7 @@ Below that record, add the section and template to the same file:
 ```yaml
 - model: report_template_section
   name: my_study_resection_section
+  name_de: Resektion
   position: 0
   section_kind: findings
   findings:
@@ -168,6 +171,7 @@ Below that record, add the section and template to the same file:
 
 - model: report_template
   name: my_study_report
+  name_de: Studienbericht
   examination: colonoscopy
   report_sections:
   - my_study_resection_section
@@ -318,6 +322,65 @@ and named approval owner. Record the versions used for collection. Publish a
 new version when definitions or rules change, and retain earlier versions so
 historical observations can still be interpreted correctly.
 
+## Verify the handoff to lx-annotate and study analysis
+
+The synthetic [terminology](../examples/dtypes_packages/study_reporting/study_reporting_terms/terminology.yml),
+[report template](../examples/dtypes_packages/study_reporting/report_templates.yml),
+and [study setup](../examples/study_metadata/study_reporting.yml) show the full
+handoff. Clinical owners should review stable concept identifiers, localized
+labels, allowed options, units, bounds, and the intended unit of analysis.
+Use stable `snake_case` identifiers for concepts referenced by reporting.
+Use a classification choice for a fixed answer such as passed or failed and a
+numeric descriptor with a fixed unit for a measurement. Each repeated object
+gets its own finding occurrence. Use explicit outcome choices for the numerator
+and denominator so that an unassessed result stays outside the denominator.
+
+From the repository root, build a validated ZIP with the complete dependency
+closure. The example reuses the millimetre unit from `lx_units`.
+
+```sh
+uv run python - <<'PY'
+from pathlib import Path
+from lx_dtypes.packages import export_package
+
+source = Path("docs/examples/dtypes_packages/study_reporting")
+units = Path("lx_dtypes/data/terminology/lx_units")
+export_package(source / "config.yaml", Path("study_reporting.zip"),
+               input_dirs=[source, units])
+PY
+```
+
+1. With an authorized account in a test lx-annotate installation, import the
+   ZIP in **Settings → Terminology**. Run the host's
+   `import_clinical_reference_data --module study_reporting --module-version 1.0.0`
+   to project the closure into the clinical tables, then activate
+   `study_reporting@1.0.0` for reporting.
+2. Choose the Training report for a pseudonymous training examination with
+   eligible media in an authorized dataset. Record several measured objects.
+   Check a missing diameter on one object while another has a complete
+   measurement. The required-field validator identifies the incomplete
+   occurrence. Save and reopen a complete report to confirm values and units.
+3. Validate and import the separate study YAML through the host's
+   `import_study_setup` workflow with an authorized actor. Link the populated
+   dataset to the saved cohort before running statistics. Saving a report
+   supplies the structured observations. The cohort's linked datasets or
+   imported examinations determine which records can be analyzed.
+4. Preview the cohort and run its saved analysis. The eligibility criterion
+   selects examinations by canonical name. The analysis includes measured
+   objects at least 10 mm and groups them around the 20 mm boundary. An
+   unassessed result stays outside the endpoint denominator. A missing
+   diameter in a stored snapshot is counted as unknown analysis eligibility.
+
+Pin the exact **report package** module and version on both the study terminology
+requirement and its analysis. lx-annotate pins new examinations to the report
+package that supplied the template. The terminology package under
+`depends_on` supplies the definitions referenced by the ledger. Use
+`analysis_definitions[].inclusion` and group rules for classification and
+descriptor filters within the selected examinations. In these rules, `in`
+matches classification choices or text descriptor values, numeric descriptors
+support numeric comparisons, and selection descriptors support `present`.
+See the [study metadata contract](study-metadata.md) for cohort-level filters.
+
 ## Technical reference: where ColoReg feedback comes from
 
 Researchers can stop above. This source trace is for the colleague investigating
@@ -344,7 +407,7 @@ The process is:
    ColoReg currently generates **23** of these, despite an empty
    `validators.classification_validators` list. Implicit rules run only for
    finding types present in the payload; an optional, absent finding does not
-   trigger them.
+   trigger them. Each reported occurrence must carry an evaluable value.
 3. `FindingsCapturePage.vue` in lx-annotate schedules validation after a
    350 ms debounce. `frontend/src/api/reportTemplatesApi.ts` sends the typed
    draft to `POST /report-templates/{module}/{template}/validate?version=...`
@@ -363,8 +426,8 @@ The process is:
    display; the validation panel receives the same result. Separately,
    `fieldMessages()` in the page creates local required-field text from the
    merged finding/template classifications. These messages need no named
-   findings validator. Backend missing classifications are also grouped by
-   finding type, so field feedback can appear on multiple instances of that type.
+   findings validator. The backend result includes an occurrence index within
+   the matching finding type.
 
 To identify a particular issue, inspect the validation response's `code`,
 `validator_kind`, `validator_name`, and `details.occurrence_index` where present.

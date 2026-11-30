@@ -15,7 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   existing Python APIs. This release provides a CPython 3.12 Linux x86-64
   wheel. The source build requires a POSIX system and a Rust toolchain.
 
-## [0.7.6] - Unreleased
+### Added
+
+- Synthetic terminology, report-template and study-setup YAML that demonstrates
+  filtering repeated findings by a numeric measurement and summarizing a coded
+  outcome. See the [authoring guide](docs/guides/report-template-authoring.md#verify-the-handoff-to-lx-annotate-and-study-analysis).
+
+### Fixed
+
+- Template-generated required classifications now check each reported finding
+  occurrence and identify incomplete occurrences in validation results.
+- Host ledger snapshots retain numeric descriptor observations from report
+  submissions, including edits and clears.
+- Study analysis validation rejects descriptor comparisons whose operands
+  cannot match the recorded value type.
+
+## [0.7.6]
 
 ### Added
 

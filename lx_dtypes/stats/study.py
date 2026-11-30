@@ -89,6 +89,14 @@ def validate_study_analysis(
                 descriptor = knowledge_base.classification_choice_descriptor[
                     predicate.descriptor
                 ]
+                if descriptor.is_selection and predicate.operator != "present":
+                    raise ValueError(
+                        "selection descriptors support only present; use classification choices for categorical comparisons"
+                    )
+                if predicate.operator == "in" and not descriptor.is_text:
+                    raise ValueError(
+                        "in requires classification choices or a text descriptor"
+                    )
                 if (
                     predicate.operator in {"ge", "gt", "le", "lt"}
                     and not descriptor.is_numeric

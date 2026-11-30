@@ -45,6 +45,15 @@ entrypoints:
 - name: Package archive boundary
   file: package_archive.py
   purpose: Shared bounded ZIP decoding, portable member paths and lx-package.json agreement with config.yaml
+- name: External package channels
+  file: package_channels.py
+  purpose: Configure static HTTPS channels and local mirrors and install exact, verified releases
+- name: KB YAML record parser
+  file: utils/parser.py
+  purpose: Compose KB YAML with the native core and use PyYAML for declined documents
+- name: Report-template runtime validation response
+  file: models/knowledge_base/report_template/ReportTemplateRuntimeValidationResponse.py
+  purpose: Describe validator results, resolved knowledge-base identity, and concept coverage for the Django API
 - name: FHIR mapping
   file: utils/fhir_lxdm_mapping.py
   purpose: FHIR and LXDM conversions

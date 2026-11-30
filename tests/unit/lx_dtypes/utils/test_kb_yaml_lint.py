@@ -567,6 +567,40 @@ def test_runtime_preserves_aliases_merge_overrides_and_locations(
     assert [(item.line, item.column) for item in items] == [(1, 3), (3, 3)]
 
 
+def test_runtime_reuses_yaml_content_without_sharing_values_or_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lx_dtypes import _rust_core
+    from lx_dtypes.utils.parser import _load_yaml_items_with_locations
+
+    parses = 0
+    original = _rust_core.yaml_parse_document
+
+    def record_parse(
+        raw_text: str,
+    ) -> tuple[object, tuple[tuple[int, int], ...] | None] | None:
+        nonlocal parses
+        parses += 1
+        return original(raw_text)
+
+    # Every document reaches the Rust composer first, so it counts each parse.
+    monkeypatch.setattr(_rust_core, "yaml_parse_document", record_parse)
+    first, second = tmp_path / "first.yaml", tmp_path / "second.yml"
+    content = "- model: finding\n  name: cache_example_original\n  tags: [original]\n"
+    for path in (first, second):
+        path.write_text(content)
+
+    _load_yaml_items_with_locations(first)[0].item["tags"].append("changed")
+    parsed = parse_shallow_object_with_meta(second)[0]
+    assert parsed.parsed_object.tags == ["original"]
+    assert parsed.source_file == second
+    assert parses == 1
+
+    second.write_text(content.replace("original", "edited"))
+    assert parse_shallow_object_with_meta(second)[0].parsed_object.tags == ["edited"]
+    assert parses == 2
+
+
 def test_runtime_reports_invalid_yaml_characters_with_file(tmp_path: Path) -> None:
     data = tmp_path / "invalid.yml"
     data.write_bytes(b"- name: invalid\x00\n")

@@ -1,8 +1,8 @@
 """Portable label presentation and explicit study whitelist configuration."""
 
-from typing import Self, TypedDict
+from typing import Self, TypedDict, cast
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from lx_dtypes.models.model import StrictContractModel
 
@@ -39,6 +39,17 @@ class StudyLabelPresentation(StrictContractModel):
     locked: bool = False
     labels: list[StudyLabelAppearance] = Field(default_factory=list, max_length=1000)
     scopes: list[StudyLabelScope] = Field(default_factory=list, max_length=100)
+
+    @field_validator("labels", mode="before")
+    @classmethod
+    def bare_label_names(cls, value: object) -> object:
+        """Read a bare label name as an entry without display overrides."""
+        if not isinstance(value, list):
+            return value
+        return [
+            {"name": item} if isinstance(item, str) else item
+            for item in cast(list[object], value)
+        ]
 
     @model_validator(mode="after")
     def unique_and_resolved_references(self) -> Self:

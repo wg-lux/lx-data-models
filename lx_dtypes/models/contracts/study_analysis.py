@@ -61,6 +61,20 @@ class StudyRule(StudyAnalysisModel):
     mode: Literal["all", "any"] = "all"
     predicates: list[StudyPredicate] = Field(min_length=1, max_length=100)
 
+    @model_validator(mode="before")
+    @classmethod
+    def predicate_shorthand(cls, value: object) -> object:
+        """Read a predicate list, or one predicate mapping, as an ``all`` rule.
+
+        Serialization always emits the canonical ``mode``/``predicates`` form,
+        so shorthand and longhand documents share one digest.
+        """
+        if isinstance(value, list):
+            return {"predicates": value}
+        if isinstance(value, dict) and "classification" in value:
+            return {"predicates": [value]}
+        return value
+
 
 class StudyAnalysisGroup(StudyAnalysisModel):
     name: str = Field(min_length=1, max_length=255)

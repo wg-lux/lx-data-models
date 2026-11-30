@@ -36,7 +36,6 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
 from lx_dtypes.terminology import terminology as legacy_routes
 from lx_dtypes.terminology import terminology_loader as central
 from lx_dtypes.terminology import terminology_service as service_module
-from lx_dtypes.terminology.lookup_tracker import consume_runtime_lookup_trackers
 from lx_dtypes.terminology.terminology_service import (
     TerminologyError,
     TerminologyService,
@@ -52,11 +51,9 @@ def isolated_terminology(
     settings.TERMINOLOGY_ROOT = tmp_path / "terminology"
     central.get_terminology_service.cache_clear()
     clear_knowledge_base_resolver_caches()
-    consume_runtime_lookup_trackers()
     try:
         yield
     finally:
-        consume_runtime_lookup_trackers()
         clear_knowledge_base_resolver_caches()
         central.get_terminology_service.cache_clear()
 

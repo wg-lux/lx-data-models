@@ -37,6 +37,7 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     clear_knowledge_base_resolver_caches,
     load_knowledge_base,
     resolve_registry_entry_inputs,
+    reuse_knowledge_base_config_discovery,
 )
 from lx_dtypes.models.interface.remote_data_roots import (
     is_remote_data_root,
@@ -155,6 +156,7 @@ class TerminologyService:
             bundles=bundles,
         )
 
+    @reuse_knowledge_base_config_discovery()
     def list_report_templates(
         self, *, examination: str | None = None
     ) -> ReportTemplateCatalogResponse:

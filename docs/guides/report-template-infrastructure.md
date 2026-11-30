@@ -302,6 +302,12 @@ Use:
 
 This gives frontend-ready JSON with section and validator detail materialized.
 
+The knowledge-base graph and examination reporting context include a
+`template_hash` for each published template. The SHA-256 digest identifies the
+serialized template projection after removal of runtime identifiers and local
+source paths. Consumers can persist it with the module, knowledge-base version,
+template name, and template version to detect changes to saved report drafts.
+
 Important current behavior:
 
 - missing `report_template_section` references are a hard failure during export

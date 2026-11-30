@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, NotRequired, Self, TypedDict
+from typing import Annotated, Literal, NotRequired, Self, TypedDict, cast
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -133,6 +133,64 @@ class StudyMetadata(StudyMetadataModel):
     classification_text_extraction: list[StudyClassificationTextRule] = Field(
         default_factory=list, max_length=500
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def inherit_single_terminology_requirement(cls, value: object) -> object:
+        """Fill omitted ``module``/``version`` pairs from a sole requirement.
+
+        Applies only when exactly one requirement is declared and an entry
+        omits both fields; with several requirements every entry stays
+        explicit. Serialization always emits the filled, canonical form.
+        """
+        if not isinstance(value, dict):
+            return value
+        payload = cast(dict[str, object], value)
+        requirements = payload.get("terminology_requirements")
+        if not isinstance(requirements, list) or len(requirements) != 1:
+            return value
+        requirement = cast(list[object], requirements)[0]
+        if isinstance(requirement, StudyTerminologyRequirement):
+            identity: dict[str, object] = requirement.model_dump()
+        elif isinstance(requirement, dict):
+            source = cast(dict[str, object], requirement)
+            identity = {
+                key: source[key] for key in ("module", "version") if key in source
+            }
+        else:
+            return value
+        if len(identity) != 2:
+            return value
+
+        def fill(items: object) -> object:
+            if not isinstance(items, list):
+                return items
+            return [
+                {**identity, **cast(dict[str, object], item)}
+                if isinstance(item, dict)
+                and "module" not in item
+                and "version" not in item
+                else item
+                for item in cast(list[object], items)
+            ]
+
+        result = dict(payload)
+        for key in (
+            "analysis_definitions",
+            "text_extraction",
+            "classification_text_extraction",
+        ):
+            if key in result:
+                result[key] = fill(result[key])
+        criteria = result.get("inclusion_criteria")
+        if isinstance(criteria, list):
+            result["inclusion_criteria"] = [
+                {**criterion, "concepts": fill(criterion["concepts"])}
+                if isinstance(criterion, dict) and "concepts" in criterion
+                else criterion
+                for criterion in cast(list[object], criteria)
+            ]
+        return result
 
     @model_validator(mode="after")
     def unique_names_and_declared_dependencies(self) -> Self:

@@ -1,0 +1,23 @@
+- model: report_template_section
+  name: training_measurements
+  name_de: Messungen
+  title_de: Messungen
+  title_en: Measurements
+  position: 0
+  section_kind: findings
+  findings:
+    - finding: training_measurement
+      multiple_allowed: true
+      classifications:
+        - classification: training_diameter
+          required: true
+        - classification: training_result
+          required: true
+
+- model: report_template
+  name: training_measurement_report
+  name_de: Schulungsbericht
+  name_en: Training report
+  version: '1.0.0'
+  examination: training_measurement_exam
+  report_sections: [training_measurements]

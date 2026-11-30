@@ -34,3 +34,21 @@ def test_protected_operations_document_their_authentication() -> None:
         if "authentication" not in str(operation.get("description", "")).lower()
     ]
     assert missing == []
+
+
+def test_runtime_validation_routes_declare_their_success_body() -> None:
+    # validate and validate-from-ledger share one response contract.
+    expected = {
+        "$ref": "#/components/schemas/ReportTemplateRuntimeValidationResponseDataDict"
+    }
+    schemas = {
+        path.rsplit("/report-templates/", 1)[-1]: operation["responses"][200][
+            "content"
+        ]["application/json"]["schema"]
+        for path, method, operation in _operations()
+        if method == "post"
+        and (path.endswith("/validate") or "/validate-from-ledger/" in path)
+        and "/report-templates/{module_name}/{template_name}/" in path
+    }
+    assert len(schemas) == 2
+    assert all(schema == expected for schema in schemas.values())

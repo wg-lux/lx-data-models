@@ -204,7 +204,47 @@ lowercase `sha256`, positive `size`, `path` equal to `packages/<sha256>.zip`
 and UTC `published_at`. Unknown fields, duplicate identities and duplicate bytes
 are rejected.
 
-`lx_dtypes` does not fetch anything. A host fetches the bytes and calls:
+### Configure and install from a channel
+
+The LuxNix `lx-package-channel` service publishes this format. Create a
+`package-channels.yml` with the sources the installation may use. Each mapping
+key must match the `channel` value in the publisher's `channel.json`.
+
+```yaml
+channels:
+  gs-02:
+    kind: https
+    base_url: https://gs-02.intern:9444
+    ca_file: /etc/lx/channels/server-ca.pem
+    client_cert_file: /etc/lx/channels/client.pem
+    client_key_file: /etc/lx/channels/client-key.pem
+  offline:
+    kind: filesystem
+    directory: /srv/lx-package-channels/offline
+```
+
+HTTPS verifies the server certificate and hostname. Omit `ca_file` to use the
+system CA store. A client certificate and key enable mutual TLS. If a single PEM
+contains both, set `client_cert_file` alone. Filesystem and TLS paths must be
+absolute. For an offline mirror, use its original published channel name and
+copy both `channel.json` and the corresponding `packages/` directory.
+
+```sh
+lx-dtypes-kb-registry install-channel \
+  --registry /var/lib/lx/terminology/registry.json \
+  --sources package-channels.yml --channel gs-02 \
+  --module dgvs_reporting --version 0.2.0
+```
+
+`--registry` defaults to `LX_DTYPES_KB_REGISTRY`. The command fetches the index
+and the requested version, verifies the size, SHA-256, and `lx-package.json`,
+then applies the normal package import validation and upload limits. Repeating
+an identical install reuses its registration. The active selection stays as it
+was. Subsequent terminology reads use the registered local files, including
+when the channel is offline.
+
+Python hosts can use `PackageChannelSources.from_yaml_file(...).install(...)`
+from `lx_dtypes.package_channels`. Hosts that fetch the bytes themselves can call:
 
 ```python
 from lx_dtypes.packages import install_channel_package

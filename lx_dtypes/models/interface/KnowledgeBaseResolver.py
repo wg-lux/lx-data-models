@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -426,14 +428,38 @@ def _validate_resolved_identity(
         )
 
 
+_discovered_roots: ContextVar[dict[tuple[str, ...], DataLoader] | None] = ContextVar(
+    "_discovered_roots", default=None
+)
+
+
+@contextmanager
+def reuse_knowledge_base_config_discovery() -> Iterator[None]:
+    """Share discovered configs within one batch of knowledge-base loads."""
+    token = _discovered_roots.set({})
+    try:
+        yield
+    finally:
+        _discovered_roots.reset(token)
+
+
+def _discover_configs(input_dir_strings: tuple[str, ...]) -> DataLoader:
+    discovered = _discovered_roots.get()
+    if discovered is not None and input_dir_strings in discovered:
+        return discovered[input_dir_strings]
+    loader = DataLoader(input_dirs=[Path(path) for path in input_dir_strings])
+    loader.load_module_configs()
+    if discovered is not None:
+        discovered[input_dir_strings] = loader
+    return loader
+
+
 @lru_cache(maxsize=64)
 def _load_module_config_cached(
     module_name: str,
     input_dir_strings: tuple[str, ...],
 ) -> KnowledgeBaseConfig:
-    loader = DataLoader(input_dirs=[Path(path) for path in input_dir_strings])
-    loader.load_module_configs()
-    return loader.get_initialized_config(module_name)
+    return _discover_configs(input_dir_strings).get_initialized_config(module_name)
 
 
 @lru_cache(maxsize=64)
@@ -441,8 +467,7 @@ def _load_knowledge_base_cached(
     module_name: str,
     input_dir_strings: tuple[str, ...],
 ) -> Any:
-    loader = DataLoader(input_dirs=[Path(path) for path in input_dir_strings])
-    loader.load_module_configs()
+    loader = _discover_configs(input_dir_strings)
     kb = loader.load_knowledge_base(module_name)
     # Runtime loads fail closed; draft previews and package linting load through
     # DataLoader directly and keep their source-located readiness diagnostics.

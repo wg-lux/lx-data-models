@@ -1,8 +1,13 @@
 from pathlib import Path
 from shutil import copytree
+from uuid import UUID
 
 import pytest
 
+from lx_dtypes.models.contracts.dtypes_record_persistence import (
+    DtypesRecordPersistencePayload,
+    dump_dtypes_record_persistence_payload,
+)
 from lx_dtypes.models.knowledge_base.electrical_curve_profile import (
     ElectricalCurveProfile,
 )
@@ -15,14 +20,147 @@ from lx_dtypes.models.knowledge_base.report_template import (
 )
 from lx_dtypes.models.knowledge_base.study_preset import StudyPreset
 from lx_dtypes.models.knowledge_base.time_reference import TimeReference
+from lx_dtypes.models.ledger.p_examination import PExamination
+from lx_dtypes.models.ledger.p_finding import PFinding
+from lx_dtypes.models.ledger.p_finding_classification_choice import (
+    PFindingClassificationChoice,
+)
+from lx_dtypes.models.ledger.p_finding_classification_choice_descriptor import (
+    PFindingClassificationChoiceDescriptor,
+)
+from lx_dtypes.models.ledger.p_finding_classifications import PFindingClassifications
 from lx_dtypes.packages import (
     PackageValidationError,
     create_package,
+    export_package,
     load_package,
+    load_registered_package,
     validate_package,
 )
 from lx_dtypes.scripts import lint_kb_yaml
+from lx_dtypes.stats import evaluate_study_dataset
+from lx_dtypes.terminology.terminology_service import TerminologyService
+from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
 from lx_dtypes.validation import assess_examination
+from tests.paths import PACKAGE_ROOT, REPOSITORY_ROOT
+
+
+def test_authored_report_package_produces_filterable_study_observations(
+    tmp_path: Path,
+) -> None:
+    examples = REPOSITORY_ROOT / "docs/examples"
+    source = examples / "dtypes_packages/study_reporting"
+    archive = export_package(
+        source / "config.yaml",
+        tmp_path / "report.zip",
+        input_dirs=[source, PACKAGE_ROOT / "data/terminology/lx_units"],
+    )
+    service = TerminologyService(tmp_path / "registry.json")
+    with archive.open("rb") as stream:
+        imported = service.import_zip(stream).imported
+    kb = load_registered_package(
+        imported.module_name, version=imported.version, service=service
+    )
+    setup = parse_study_setup_yaml(
+        (examples / "study_metadata/study_reporting.yml").read_text(encoding="utf-8")
+    )
+    metadata = setup.cohorts[0].study_metadata
+    definition = metadata.analysis_definitions[0]
+    examination = metadata.inclusion_criteria[0].concepts[0].name
+    exported = kb.export_report_template("training_measurement_report")
+    assert exported["examination"] == examination
+    field = exported["report_sections"][0]["findings"][0]
+    assert field["finding"] == definition.unit_finding and field["multiple_allowed"]
+    diameter, result = field["classifications"]
+    measured = diameter["input"]["choices"][0]
+    descriptor = measured["descriptors"][0]
+    assert (descriptor["type"], descriptor["unit_abbreviation"]) == ("numeric", "mm")
+    assert [choice["name"] for choice in result["input"]["choices"]] == [
+        "training_passed",
+        "training_failed",
+        "training_unassessed",
+    ]
+
+    record = PExamination(
+        uuid=UUID(int=1),
+        patient="synthetic_patient",
+        examination=examination,
+        **kb.config.knowledge_base_identity.model_dump(),
+    )
+    for index, (size, outcome) in enumerate(
+        [
+            (10.0, "passed"),
+            (20.0, "failed"),
+            (21.0, "unassessed"),
+            (9.0, "passed"),
+            (None, "passed"),
+        ],
+        start=1,
+    ):
+        finding = PFinding(
+            uuid=UUID(int=100 * index),
+            finding=field["finding"],
+            patient_examination=examination,
+        )
+        group = PFindingClassifications(patient_finding=str(finding.uuid))
+        group.patient_finding_classification_choices.append(
+            PFindingClassificationChoice(
+                classification=result["classification"],
+                classification_choice=f"training_{outcome}",
+                patient_finding_classifications=str(group.uuid),
+            )
+        )
+        choice = PFindingClassificationChoice(
+            classification=diameter["classification"],
+            classification_choice=measured["name"],
+            patient_finding_classifications=str(group.uuid),
+        )
+        if size is not None:
+            choice.patient_finding_classification_choice_descriptors.append(
+                PFindingClassificationChoiceDescriptor(
+                    classification_choice_descriptor=descriptor["name"],
+                    descriptor_value=size,
+                    patient_finding_classification_choice=str(choice.uuid),
+                )
+            )
+        group.patient_finding_classification_choices.append(choice)
+        finding.patient_finding_classifications.append(group)
+        record.patient_findings.append(finding)
+
+    # Exercise the JSON snapshot contract read by the host's study record source.
+    snapshot = dump_dtypes_record_persistence_payload(record)
+    persisted = DtypesRecordPersistencePayload.model_validate(snapshot)
+    restored = PExamination.model_validate(persisted.model_dump(mode="python"))
+    complete = restored.model_copy(
+        update={"patient_findings": restored.patient_findings[:-1]}
+    )
+    report = assess_examination(kb, complete, template_name=exported["name"])
+    assert report.study_evaluated and report.ok, report.issues
+    report = assess_examination(kb, restored, template_name=exported["name"])
+    assert report.study_evaluated and not report.ok
+    assert [issue.code for issue in report.issues] == [
+        "classification_value_not_present"
+    ]
+    validation = kb.evaluate_report_template_validators(
+        exported["name"], p_examination=restored
+    )
+    assert validation["issues"][0]["details"]["occurrence_index"] == 4
+
+    statistics = evaluate_study_dataset(definition, [restored], kb)
+    assert statistics.total_units == 5
+    assert (
+        statistics.included_units,
+        statistics.excluded_units,
+        statistics.inclusion_unknown,
+    ) == (3, 1, 1)
+    lower, upper = statistics.endpoints
+    assert (lower.numerator, lower.denominator, lower.rate) == (1, 1, 1.0)
+    assert (upper.negative, upper.denominator, upper.missing, upper.rate) == (
+        1,
+        1,
+        1,
+        0.0,
+    )
 
 
 @pytest.mark.parametrize(

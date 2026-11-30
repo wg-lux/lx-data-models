@@ -72,5 +72,6 @@ files:
 - examples/dtypes_packages/time_references
 - examples/dtypes_packages/electrical_curves
 - examples/dtypes_packages/colonoscopy_medication_electrosurgery
+- examples/dtypes_packages/study_reporting
 - medication_plan_specification_summary.md
 - german-medication-plan

@@ -33,7 +33,11 @@ module(
     ImproperlyConfigured=type("ImproperlyConfigured", (Exception,), {}),
     ValidationError=type("ValidationError", (Exception,), {}),
 )
-module("django.http", HttpRequest=type("HttpRequest", (), {}))
+module(
+    "django.http",
+    HttpRequest=type("HttpRequest", (), {}),
+    HttpResponse=type("HttpResponse", (), {}),
+)
 
 
 class QuerySet:

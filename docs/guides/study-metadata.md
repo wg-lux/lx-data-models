@@ -36,6 +36,21 @@ Each inclusion-criterion concept reference has the fields `module`, `version`,
 name a declared terminology requirement, and duplicate references are
 rejected.
 
+## Authoring shorthands
+
+The parser accepts three shorthands. Serialization always emits the canonical
+long form, so a shorthand document and its long-form equivalent have the same
+`content_sha256` and analysis digest. You can always write the long form.
+
+| Shorthand | Canonical meaning |
+| --- | --- |
+| Omit both `module` and `version` on a concept, analysis definition, or text-extraction rule while exactly one `terminology_requirements` entry exists | The entry uses that requirement's identity. With several requirements, every entry must be explicit. |
+| A rule given as one predicate mapping, or as a list of predicates | `{mode: all, predicates: [...]}`. Use the long form for `mode: any`. |
+| A `label_presentation.labels` entry given as a bare name | `{name: <label>}` with no display overrides. |
+
+The [study reporting setup](../examples/study_metadata/study_reporting.yml)
+uses all rule and identity shorthands and is validated by the test suite.
+
 ## Label presentation
 
 `label_presentation` configures how annotation labels are displayed for a

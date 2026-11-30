@@ -21,6 +21,9 @@ from pydantic import BaseModel, Field
 from lx_dtypes.models.contracts.dtypes_record_persistence import (
     DtypesRecordPersistencePayload,
 )
+from lx_dtypes.models.contracts.patient_finding_classification_runtime import (
+    PatientFindingClassificationNumericalDescriptorPayload,
+)
 from lx_dtypes.models.ledger.p_examination.Pydantic import PExamination
 from lx_dtypes.terminology.terminology_loader import (
     active_kb_identity,
@@ -30,6 +33,7 @@ from lx_dtypes.terminology.terminology_loader import (
 from .request_types import BaseRequest
 
 F = TypeVar("F", bound=Callable[..., Any])
+_HOST_NUMERIC_DESCRIPTOR_TAG = "source:host_numeric_descriptor"
 
 if TYPE_CHECKING:
     Schema = BaseModel
@@ -94,6 +98,13 @@ def _runtime_descriptor_payloads_from_mapping(
         normalized_name = str(descriptor_name or "").strip()
         if not normalized_name:
             continue
+        structured = isinstance(descriptor_value, dict)
+        if structured:
+            descriptor_value = (
+                PatientFindingClassificationNumericalDescriptorPayload.model_validate(
+                    descriptor_value
+                ).value
+            )
         if not isinstance(descriptor_value, (str, int, float, bool, list)):
             continue
         payloads.append(
@@ -101,6 +112,7 @@ def _runtime_descriptor_payloads_from_mapping(
                 "classification_choice_descriptor": normalized_name,
                 "descriptor_value": descriptor_value,
                 "patient_finding_classification_choice": parent_choice_ref,
+                **({"tags": _HOST_NUMERIC_DESCRIPTOR_TAG} if structured else {}),
             }
         )
     return payloads
@@ -536,6 +548,25 @@ def build_p_examination_payload_from_host_ledger(
                 )
             )
             if canonical is not None:
+                if descriptor_source is None:
+                    # A prior report snapshot can contain a measurement the host
+                    # has since edited or cleared. Keep snapshot-only observations
+                    # from imports and hosts that have no structured numeric field.
+                    host_numeric_names = {
+                        entry["classification_choice_descriptor"]
+                        for entry in descriptors
+                        if entry.get("tags") == _HOST_NUMERIC_DESCRIPTOR_TAG
+                    }
+                    canonical = [
+                        entry
+                        for entry in canonical
+                        if entry.get("tags") != _HOST_NUMERIC_DESCRIPTOR_TAG
+                        and not (
+                            entry["classification_choice_descriptor"]
+                            in host_numeric_names
+                            and type(entry["descriptor_value"]) in (float, int)
+                        )
+                    ]
                 canonical_values = {
                     entry["classification_choice_descriptor"]: entry["descriptor_value"]
                     for entry in canonical

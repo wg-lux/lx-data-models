@@ -343,8 +343,8 @@ def install_channel_package(
 ) -> ImportTerminologyBundleResponse:
     """Verify channel bytes against their validated entry, then import them.
 
-    The caller fetches ``payload`` (this library performs no network access).
-    Size and SHA-256 must match ``entry`` exactly, and the archive must carry an
+    Accepts ``payload`` supplied by the caller. Size and SHA-256 must match
+    ``entry`` exactly, and the archive must carry an
     ``lx-package.json`` declaring the entry's name, version and package kind.
     Import and registration are those of ``service.import_zip``. Installing
     identical bytes again returns the existing registration; different bytes

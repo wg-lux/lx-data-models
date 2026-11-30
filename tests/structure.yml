@@ -118,7 +118,8 @@ entrypoints:
   purpose: Schema and manifest graph drift checks
 - name: Package workflow tests
   file: unit/lx_dtypes/test_packages.py
-  purpose: Verify creation, portable ZIP roundtrips, archive rejection, explicit registry dependency loading, core graph checks, and ledger assessment
+  purpose: Verify creation, portable ZIP roundtrips, archive rejection, explicit registry dependency loading,
+    core graph checks, ledger assessment, and the authored report-to-study workflow
 - name: Package kind and channel tests
   file: unit/lx_dtypes/test_package_kinds.py
   purpose: Verify catalog kinds, lx-package.json export and mismatch rejection, legacy imports, listings, channel installs and the dependency audit

@@ -1,0 +1,60 @@
+- model: examination_type
+  name: training_measurement_type
+  name_de: Schulungsmessung
+  name_en: Training measurement
+
+- model: examination
+  name: training_measurement_exam
+  name_de: Schulungsuntersuchung
+  name_en: Training examination
+  examination_types: [training_measurement_type]
+  findings: [training_measurement]
+
+- model: finding
+  name: training_measurement
+  name_de: Messobjekt
+  name_en: Measured object
+  description: Record one finding per measured object.
+  classifications: [training_diameter, training_result]
+
+- model: classification
+  name: training_diameter
+  name_de: Durchmesser
+  name_en: Diameter
+  classification_choices: [training_diameter_measured]
+
+- model: classification_choice
+  name: training_diameter_measured
+  name_de: Gemessen
+  name_en: Measured
+  classification_choice_descriptors: [training_diameter_mm]
+
+- model: classification_choice_descriptor
+  name: training_diameter_mm
+  name_de: Durchmesser in Millimetern
+  name_en: Diameter in millimetres
+  classification_choice_descriptor_type: numeric
+  unit: milimeter
+  numeric_min: 0.0
+  numeric_max: 100.0
+
+- model: classification
+  name: training_result
+  name_de: Prüfergebnis
+  name_en: Review result
+  classification_choices: [training_passed, training_failed, training_unassessed]
+
+- model: classification_choice
+  name: training_passed
+  name_de: Bestanden
+  name_en: Passed
+
+- model: classification_choice
+  name: training_failed
+  name_de: Nicht bestanden
+  name_en: Failed
+
+- model: classification_choice
+  name: training_unassessed
+  name_de: Nicht beurteilt
+  name_en: Unassessed

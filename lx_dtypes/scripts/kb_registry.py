@@ -204,6 +204,14 @@ def cmd_add_current(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_error(exc: Exception) -> int:
+    print(
+        json.dumps({"status": "error", "detail": str(exc)}, sort_keys=True),
+        file=sys.stderr,
+    )
+    return 1
+
+
 def cmd_register_local(args: argparse.Namespace) -> int:
     """Validate caller-owned resources before publishing their registry entry."""
     from lx_dtypes.terminology.terminology_service import (
@@ -219,12 +227,29 @@ def cmd_register_local(args: argparse.Namespace) -> int:
             input_dirs=[path.expanduser().resolve() for path in args.input_dir],
         )
     except TerminologyError as exc:
-        print(
-            json.dumps({"status": "error", "detail": str(exc)}, sort_keys=True),
-            file=sys.stderr,
-        )
-        return 1
+        return _command_error(exc)
     print(bundle.model_dump_json())
+    return 0
+
+
+def cmd_install_channel(args: argparse.Namespace) -> int:
+    from lx_dtypes.package_channels import PackageChannelSources
+    from lx_dtypes.terminology.terminology_service import (
+        TerminologyError,
+        TerminologyService,
+    )
+
+    try:
+        service = TerminologyService(
+            registry_path=configured_registry_path(args.registry)
+        )
+        sources = PackageChannelSources.from_yaml_file(args.sources.expanduser())
+        result = sources.install(
+            args.channel, args.module, args.version, service=service
+        )
+    except (LookupError, OSError, TerminologyError, ValueError) as exc:
+        return _command_error(exc)
+    print(result.model_dump_json())
     return 0
 
 
@@ -317,6 +342,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Package directory or source tree containing its dependency closure; repeatable.",
     )
     register_parser.set_defaults(func=cmd_register_local)
+
+    channel_parser = subparsers.add_parser(
+        "install-channel",
+        help="Install an exact package version from a configured channel.",
+    )
+    channel_parser.add_argument(
+        "--registry",
+        type=Path,
+        help="Registry path; defaults to LX_DTYPES_KB_REGISTRY.",
+    )
+    channel_parser.add_argument(
+        "--sources", required=True, type=Path, help="Channel sources YAML file."
+    )
+    channel_parser.add_argument(
+        "--channel", required=True, help="Configured channel name."
+    )
+    channel_parser.add_argument("--module", required=True, help="Package module name.")
+    channel_parser.add_argument(
+        "--version", required=True, help="Exact package version."
+    )
+    channel_parser.set_defaults(func=cmd_install_channel)
 
     add_current_parser = subparsers.add_parser(
         "add-current",

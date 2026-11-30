@@ -97,6 +97,11 @@ class ReportTemplateGraphProjection(DtypesModel):
     name_en: str | None = None
     description: str | None = None
     version: str = Field(min_length=1)
+    template_hash: str | None = Field(
+        default=None,
+        pattern=r"^sha256:[0-9a-f]{64}$",
+        exclude_if=lambda value: value is None,
+    )
     examination: str = Field(min_length=1)
     verbosity_options: list[ReportVerbosity] = Field(
         default_factory=lambda: ["standard"]
@@ -426,7 +431,11 @@ def _published_report_templates(
         payload = _strip_runtime_metadata(
             to_jsonable_python(kb.export_report_template(template_name))
         )
-        templates.append(ReportTemplateGraphProjection.model_validate(payload))
+        projection = ReportTemplateGraphProjection.model_validate(payload)
+        content = projection.model_dump(mode="json", exclude={"template_hash"})
+        templates.append(
+            projection.model_copy(update={"template_hash": _content_hash(content)})
+        )
     return templates
 
 

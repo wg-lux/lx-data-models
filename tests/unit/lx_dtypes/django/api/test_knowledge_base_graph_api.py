@@ -17,6 +17,7 @@ from lx_dtypes.knowledge_bases import (
     get_packaged_knowledge_base,
 )
 from lx_dtypes.models.contracts.core_concepts import CoreConceptCollection
+from lx_dtypes.models.contracts.json_types import JsonObject
 from lx_dtypes.models.contracts.knowledge_base import KnowledgeBaseIdentity
 from lx_dtypes.models.contracts.knowledge_base_graph import (
     ExaminationReportingContext,
@@ -26,14 +27,6 @@ from lx_dtypes.models.contracts.knowledge_base_graph import (
     build_knowledge_base_graph_snapshot,
 )
 from lx_dtypes.models.interface.DataLoader import DataLoader
-from lx_dtypes.terminology.lookup_tracker import consume_runtime_lookup_trackers
-
-
-@pytest.fixture(autouse=True)
-def _isolate_runtime_lookup_tracker() -> Any:
-    consume_runtime_lookup_trackers()
-    yield
-    consume_runtime_lookup_trackers()
 
 
 def _core_concepts() -> dict[str, Any]:
@@ -236,6 +229,29 @@ def test_snapshot_rejects_corrupted_projection(corruption: str) -> None:
         payload["report_templates"][0]["examination"] = "unknown"
     with pytest.raises(ValidationError):
         KnowledgeBaseGraphSnapshot.model_validate(payload)
+
+
+def test_template_digest_changes_with_compiled_content_at_the_same_version() -> None:
+    class RevisedTemplateKb(_GraphKb):
+        def export_report_template(self, name: str) -> JsonObject:
+            payload = super().export_report_template(name)
+            payload["description"] = "Revised template content"
+            return payload
+
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module="demo_graph", knowledge_base_version="1.2.3"
+    )
+    original = build_knowledge_base_graph_snapshot(_GraphKb(), identity=identity)
+    repeated = build_knowledge_base_graph_snapshot(_GraphKb(), identity=identity)
+    revised = build_knowledge_base_graph_snapshot(
+        RevisedTemplateKb(), identity=identity
+    )
+
+    first = original.report_templates[0]
+    assert first.template_hash
+    assert repeated.report_templates[0].template_hash == first.template_hash
+    assert revised.report_templates[0].version == first.version
+    assert revised.report_templates[0].template_hash != first.template_hash
 
 
 def test_context_checks_identity_and_detects_nested_snapshot_mutation() -> None:
@@ -450,6 +466,7 @@ def test_packaged_provider_registry_serves_full_dgvs_reporting_context(
     assert [template["name"] for template in payload["report_templates"]] == [
         "colonoscopy_training_basic",
     ]
+    assert payload["report_templates"][0]["template_hash"].startswith("sha256:")
 
 
 def test_reporting_context_is_a_closed_examination_projection() -> None:

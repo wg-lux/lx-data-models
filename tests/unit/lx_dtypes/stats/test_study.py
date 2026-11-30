@@ -245,6 +245,44 @@ def test_draft_and_wrong_kb_and_unknown_choice_rejected(
         validate_study_analysis(definition, kb)
 
 
+@pytest.mark.parametrize(
+    "descriptor_type,operator,value,message",
+    [
+        ("numeric", "in", ["20"], "in requires"),
+        ("boolean", "in", ["true"], "in requires"),
+        ("selection", "eq", "small", "selection descriptors support only present"),
+        ("selection", "ne", "small", "selection descriptors support only present"),
+        ("selection", "in", ["small"], "selection descriptors support only present"),
+    ],
+)
+def test_rejects_descriptor_rules_that_cannot_compare_recorded_values(
+    kb: KnowledgeBase,
+    definition: StudyAnalysisDefinition,
+    descriptor_type: str,
+    operator: str,
+    value: str | list[str],
+    message: str,
+) -> None:
+    descriptor = kb.classification_choice_descriptor["mm"]
+    kb.classification_choice_descriptor["mm"] = type(descriptor).model_validate(
+        {
+            **descriptor.model_dump(),
+            "classification_choice_descriptor_type": descriptor_type,
+        }
+    )
+    assert definition.inclusion is not None
+    definition.inclusion.predicates[0] = StudyPredicate.model_validate(
+        {
+            "classification": "size",
+            "descriptor": "mm",
+            "operator": operator,
+            "value": value,
+        }
+    )
+    with pytest.raises(ValueError, match=message):
+        validate_study_analysis(definition, kb)
+
+
 def test_duplicate_records_and_units_rejected(
     kb: KnowledgeBase, definition: StudyAnalysisDefinition
 ) -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any, Literal, Protocol, TypeVar, cast
 
+from django.http import HttpResponse
 from ninja.errors import HttpError  # type: ignore[import-untyped]
 
 from lx_dtypes.language import DEFAULT_LANGUAGE
@@ -12,6 +13,9 @@ from lx_dtypes.models.interface.ReportTemplateCompiler import ReportTemplateComp
 from lx_dtypes.models.interface.ReportTemplateValidator import ReportTemplateValidator
 from lx_dtypes.models.knowledge_base.report_template.ReportConceptCoverageBuilder import (
     build_report_concept_coverage,
+)
+from lx_dtypes.models.knowledge_base.report_template.ReportTemplateRuntimeValidationResponse import (
+    ReportTemplateRuntimeValidationResponseDataDict,
 )
 from lx_dtypes.models.knowledge_base.validators.ValidatorRuntime import (
     RuntimeValidationLanguage,
@@ -42,7 +46,9 @@ class _RouteDecorator(Protocol):
 class _TypedApi(Protocol):
     def get(self, path: str, /) -> _RouteDecorator: ...
 
-    def post(self, path: str, /) -> _RouteDecorator: ...
+    def post(self, path: str, /, *, response: object = ...) -> _RouteDecorator: ...
+
+    def create_response(self, request: Any, data: Any, *, status: int) -> Any: ...
 
 
 def _compile_report_template(
@@ -457,7 +463,10 @@ def register_report_template_routes(
         response.readiness = refreshed["summary"].model_dump(mode="json")
         return response
 
-    @api.post("/report-templates/{module_name}/{template_name}/validate")
+    @api.post(
+        "/report-templates/{module_name}/{template_name}/validate",
+        response=ReportTemplateRuntimeValidationResponseDataDict,
+    )
     def validate_report_template_runtime(
         request: BaseRequest,
         module_name: str,
@@ -465,7 +474,7 @@ def register_report_template_routes(
         version: str,
         payload: PExamination,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
-    ) -> dict[str, Any]:
+    ) -> HttpResponse:
         """Validate a patient examination against a report template's rules.
 
         The request body is a complete ``PExamination``. Its knowledge-base module
@@ -478,7 +487,6 @@ def register_report_template_routes(
         payload's knowledge-base identity differs from the request, ``422`` if the
         payload is not admissible for the knowledge base.
         """
-        del request
         resolved_module_name, resolved_version = resolve_payload_kb_identity(
             module_name, payload
         )
@@ -511,7 +519,7 @@ def register_report_template_routes(
                 p_examination=payload,
                 validation=validation,
             ).model_dump(mode="json")
-            return response
+            return api.create_response(request, response, status=200)
         except SemanticAdmissibilityError as exc:
             raise HttpError(422, str(exc)) from exc
         except ValueError as exc:
@@ -590,7 +598,8 @@ def register_report_template_routes(
             raise HttpError(422, str(exc)) from exc
 
     @api.post(
-        "/report-templates/{module_name}/{template_name}/validate-from-ledger/{patient_examination_id}"
+        "/report-templates/{module_name}/{template_name}/validate-from-ledger/{patient_examination_id}",
+        response=ReportTemplateRuntimeValidationResponseDataDict,
     )
     def validate_report_template_runtime_from_ledger(
         request: BaseRequest,
@@ -599,7 +608,7 @@ def register_report_template_routes(
         patient_examination_id: int,
         version: str,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
-    ) -> dict[str, Any]:
+    ) -> HttpResponse:
         """Validate a stored patient examination against a report template's rules.
 
         Like the ``validate`` route, but the ``PExamination`` is built from the
@@ -613,7 +622,6 @@ def register_report_template_routes(
         ``409`` if the ledger's knowledge-base version differs from ``version``,
         ``422`` if the ledger cannot be converted or is not admissible.
         """
-        del request
         patient_examination_model = orm_models()["PatientExamination"]
         patient_examination = patient_examination_model.objects.filter(
             id=patient_examination_id
@@ -663,7 +671,7 @@ def register_report_template_routes(
                 p_examination=payload,
                 validation=validation,
             ).model_dump(mode="json")
-            return response
+            return api.create_response(request, response, status=200)
         except SemanticAdmissibilityError as exc:
             raise HttpError(422, str(exc)) from exc
         except ValueError as exc:

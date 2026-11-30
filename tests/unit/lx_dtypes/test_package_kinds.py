@@ -5,11 +5,14 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from shutil import copytree
+from unittest.mock import MagicMock
 from zipfile import ZipFile
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
+from lx_dtypes import package_channels
 from lx_dtypes.knowledge_bases import (
     PackagedKnowledgeBase,
     get_packaged_knowledge_base,
@@ -30,6 +33,7 @@ from lx_dtypes.models.knowledge_base.report_template import (
 )
 from lx_dtypes.models.knowledge_base.validators import FindingsValidator
 from lx_dtypes.package_archive import PackageArchiveError
+from lx_dtypes.package_channels import PackageChannelSources
 from lx_dtypes.package_kinds import LEGACY_KIND_MODEL_GROUPS
 from lx_dtypes.packages import (
     PackageValidationError,
@@ -43,6 +47,7 @@ from lx_dtypes.packages import (
     package_archive_bytes,
     read_package_archive,
 )
+from lx_dtypes.scripts.kb_registry import main as registry_main
 from lx_dtypes.terminology.terminology_service import (
     TerminologyError,
     TerminologyService,
@@ -358,6 +363,138 @@ def test_channel_install_verifies_bytes_then_imports(tmp_path: Path) -> None:
     result = install_channel_package(_channel_entry(payload), payload, service=service)
     assert result.imported.package_kind is PackageKind.terminology
     assert service.active_identity() is None
+
+
+def _channel_index(payload: bytes, *, channel: str = "gs-02") -> bytes:
+    return json.dumps(
+        {
+            "schema": "lx-package-channel/1",
+            "channel": channel,
+            "generated_at": "2026-11-20T10:00:00Z",
+            "packages": [_channel_entry(payload).model_dump(mode="json")],
+        }
+    ).encode()
+
+
+def test_registry_cli_installs_configured_channel_and_loads_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    payload = package_archive_bytes(_terms(tmp_path / "source"))
+    mirror = tmp_path / "channel"
+    artifact = mirror / _channel_entry(payload).path
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(payload)
+    index = mirror / "channel.json"
+    index.write_bytes(_channel_index(payload))
+    config = tmp_path / "channels.yml"
+    config.write_text(
+        yaml.safe_dump(
+            {"channels": {"gs-02": {"kind": "filesystem", "directory": str(mirror)}}}
+        )
+    )
+    registry = tmp_path / "registry.json"
+    monkeypatch.setenv("LX_DTYPES_KB_REGISTRY", str(registry))
+    argv = [
+        "install-channel",
+        "--sources",
+        str(config),
+        "--channel",
+        "gs-02",
+        "--module",
+        "terms",
+        "--version",
+        "1.0.0",
+    ]
+
+    assert registry_main([*argv[:-1], "2.0.0"]) == 1
+    assert "does not list" in json.loads(capsys.readouterr().err)["detail"]
+    assert not registry.exists()
+    for _ in range(2):
+        assert registry_main(argv) == 0
+        assert json.loads(capsys.readouterr().out)["imported"]["is_active"] is False
+    before = registry.read_bytes()
+    index.write_bytes(_channel_index(payload, channel="different"))
+    assert registry_main(argv) == 1
+    assert "Expected channel" in json.loads(capsys.readouterr().err)["detail"]
+    assert registry.read_bytes() == before
+    artifact.unlink()
+    index.unlink()
+    service = TerminologyService(registry_path=registry)
+    assert service.load("terms", "1.0.0").config.name == "terms"
+    assert service.active_identity() is None
+
+
+def test_https_channel_uses_verified_tls_and_rejects_redirects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = package_archive_bytes(_terms(tmp_path / "source"))
+    ca, cert, key = (tmp_path / name for name in ("ca.pem", "client.pem", "key.pem"))
+    sources = PackageChannelSources.model_validate(
+        {
+            "channels": {
+                "gs-02": {
+                    "kind": "https",
+                    "base_url": "https://gs-02.intern:9444/subdir/",
+                    "ca_file": str(ca),
+                    "client_cert_file": str(cert),
+                    "client_key_file": str(key),
+                }
+            }
+        }
+    )
+    context = MagicMock()
+    create_context = MagicMock(return_value=context)
+    connection = MagicMock()
+    connect = MagicMock(return_value=connection)
+    monkeypatch.setattr(package_channels, "create_default_context", create_context)
+    monkeypatch.setattr(package_channels, "HTTPSConnection", connect)
+    response = connection.getresponse.return_value.__enter__.return_value
+    service = TerminologyService(registry_path=tmp_path / "registry.json")
+
+    response.status = 302
+    with pytest.raises(ValueError, match="HTTP 302"):
+        sources.install("gs-02", "terms", "1.0.0", service=service)
+    assert connection.request.call_count == 1
+    response.read.assert_not_called()
+    assert not service.registry_path.exists()
+
+    connection.request.reset_mock()
+    response.status = 200
+    response.read.side_effect = [_channel_index(payload), payload]
+    result = sources.install("gs-02", "terms", "1.0.0", service=service)
+    assert result.imported.module_name == "terms"
+    assert [call.args[1] for call in connection.request.call_args_list] == [
+        "/subdir/channel.json",
+        f"/subdir/{_channel_entry(payload).path}",
+    ]
+    assert response.read.call_args.args == (len(payload) + 1,)
+    create_context.assert_called_with(cafile=ca)
+    context.load_cert_chain.assert_called_with(cert, key)
+    connect.assert_called_with("gs-02.intern:9444", context=context, timeout=30)
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://gs-02.intern",
+        "https://user:password@gs-02.intern",
+        "https://gs-02.intern?token=bad",
+        "https://gs-02.intern#fragment",
+    ],
+)
+def test_channel_configuration_rejects_invalid_base_urls(base_url: str) -> None:
+    with pytest.raises(ValidationError, match="base_url|credentials") as error:
+        PackageChannelSources.model_validate(
+            {
+                "channels": {
+                    "gs-02": {
+                        "kind": "https",
+                        "base_url": base_url,
+                    }
+                }
+            }
+        )
+    assert base_url not in str(error.value)
 
 
 def test_channel_install_rejects_integrity_and_identity_failures(

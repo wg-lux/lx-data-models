@@ -1,4 +1,4 @@
-"""Isolated storage for API tests that exercise the central terminology resolver."""
+"""Isolate API lookup state and terminology storage."""
 
 from __future__ import annotations
 
@@ -10,6 +10,16 @@ from pytest_django.fixtures import SettingsWrapper
 
 from lx_dtypes.terminology import terminology_loader as central
 from lx_dtypes.terminology.lookup_tracker import consume_runtime_lookup_trackers
+
+
+@pytest.fixture(autouse=True)
+def isolate_runtime_lookup_trackers() -> Iterator[None]:
+    """Keep request observations local to each test in a reused pytest worker."""
+    consume_runtime_lookup_trackers()
+    try:
+        yield
+    finally:
+        consume_runtime_lookup_trackers()
 
 
 @pytest.fixture
@@ -26,10 +36,8 @@ def terminology_root(tmp_path: Path, settings: SettingsWrapper) -> Iterator[Path
     settings.TERMINOLOGY_ROOT = root
     central.get_terminology_service.cache_clear()
     api_main._clear_kb_caches()
-    consume_runtime_lookup_trackers()
     try:
         yield root
     finally:
-        consume_runtime_lookup_trackers()
         api_main._clear_kb_caches()
         central.get_terminology_service.cache_clear()

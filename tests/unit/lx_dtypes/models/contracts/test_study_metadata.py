@@ -9,6 +9,7 @@ from lx_dtypes.models.contracts.study_label_presentation import (
     StudyLabelPresentation,
 )
 from lx_dtypes.models.contracts.study_metadata import StudyMetadata
+from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.knowledge_base.study_preset import StudyPreset
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
@@ -261,3 +262,106 @@ def test_text_rule_pattern_keys_survive_browser_case_conversion():
     rule["pattern"] = [{"_": {"is_polyp": True}}]
     with pytest.raises(ValidationError, match="extension"):
         StudyMetadata.model_validate(payload)
+
+
+SHORTHAND_SETUP = """
+schema_version: '1.0'
+definition_id: shorthand
+definition_version: '1.0.0'
+cohorts:
+  - definition_id: polyps
+    name: Polyps
+    hypothesis: Rates differ by technique.
+    study_metadata:
+      terminology_requirements: [{module: coloreg, version: '0.3.0'}]
+      inclusion_criteria:
+        - name: polyp
+          concepts: [{kind: finding, name: polyp}]
+      analysis_definitions:
+        - name: size
+          unit_finding: polyp
+          inclusion: {classification: size, descriptor: mm, operator: ge, value: 20}
+          groups:
+            - name: emr
+              rule:
+                - {classification: technique, operator: eq, value: emr}
+                - {classification: size, descriptor: mm, operator: lt, value: 40}
+          endpoints:
+            - name: success
+              positive: {classification: success, operator: eq, value: 'yes'}
+              negative: {classification: success, operator: eq, value: 'no'}
+"""
+
+LONGHAND_SETUP = """
+schema_version: '1.0'
+definition_id: shorthand
+definition_version: '1.0.0'
+cohorts:
+  - definition_id: polyps
+    name: Polyps
+    hypothesis: Rates differ by technique.
+    study_metadata:
+      terminology_requirements: [{module: coloreg, version: '0.3.0'}]
+      inclusion_criteria:
+        - name: polyp
+          concepts: [{module: coloreg, version: '0.3.0', kind: finding, name: polyp}]
+      analysis_definitions:
+        - name: size
+          module: coloreg
+          version: '0.3.0'
+          unit_finding: polyp
+          inclusion:
+            mode: all
+            predicates: [{classification: size, descriptor: mm, operator: ge, value: 20}]
+          groups:
+            - name: emr
+              rule:
+                mode: all
+                predicates:
+                  - {classification: technique, operator: eq, value: emr}
+                  - {classification: size, descriptor: mm, operator: lt, value: 40}
+          endpoints:
+            - name: success
+              positive:
+                predicates: [{classification: success, operator: eq, value: 'yes'}]
+              negative:
+                predicates: [{classification: success, operator: eq, value: 'no'}]
+"""
+
+
+def test_authoring_shorthand_matches_canonical_identity():
+    short = parse_study_setup_yaml(SHORTHAND_SETUP)
+    long = parse_study_setup_yaml(LONGHAND_SETUP)
+    assert short == long
+    assert short.content_sha256 == long.content_sha256
+    # Serialization never emits shorthand, so dumps re-validate unchanged.
+    assert StudySetupDefinition.model_validate(short.model_dump()) == long
+
+
+def test_identity_is_not_inherited_from_several_requirements():
+    payload = metadata_payload()
+    del payload["inclusion_criteria"][0]["concepts"][1]
+    concept = payload["inclusion_criteria"][0]["concepts"][0]
+    del concept["module"], concept["version"]
+    with pytest.raises(ValidationError, match="module"):
+        StudyMetadata.model_validate(payload)
+
+
+def test_explicit_identity_beside_a_sole_requirement_is_still_checked():
+    payload = metadata_payload()
+    payload["terminology_requirements"] = [{"module": "coloreg", "version": "0.2.0"}]
+    with pytest.raises(ValidationError, match="declared exact terminology"):
+        StudyMetadata.model_validate(payload)
+
+
+def test_bare_label_names_have_no_display_overrides():
+    presentation = StudyLabelPresentation.model_validate(
+        {
+            "locked": True,
+            "labels": ["low_quality", {"name": "nice_1", "color": "#2563EB"}],
+        }
+    )
+    assert [(row.name, row.display_name, row.color) for row in presentation.labels] == [
+        ("low_quality", None, None),
+        ("nice_1", None, "#2563EB"),
+    ]
