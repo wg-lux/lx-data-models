@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.contracts.package_kind import (
     PackageKind,
     package_kind_dependency_allowed,
@@ -176,31 +177,18 @@ def infer_legacy_package_kind(
         if input_dirs is not None:
             raise TypeError("input_dirs applies only to a config.yaml path")
         kb = source
-    counts = own_record_counts(kb)
-    present = set(counts)
-    summary = ", ".join(f"{name}={counts[name]}" for name in sorted(counts))
-    if not present:
-        return PackageKindInference(
-            package_kind=None, reason="The package defines no records of its own."
-        )
-    if present & REPORT_TEMPLATE_TRIGGER_MODELS:
-        return PackageKindInference(
-            package_kind=PackageKind.report_templates,
-            reason=f"Defines report templates or sections ({summary}).",
-        )
-    for kind, models in (
-        (PackageKind.terminology, TERMINOLOGY_MODELS),
-        (PackageKind.application_data, APPLICATION_DATA_MODELS),
-        (PackageKind.study, STUDY_MODELS),
-    ):
-        if present <= models:
-            return PackageKindInference(
-                package_kind=kind,
-                reason=f"Defines only {kind.value} records ({summary}).",
-            )
+    kind, reason = _rust_core.infer_package_kind(
+        own_record_counts(kb),
+        REPORT_TEMPLATE_TRIGGER_MODELS,
+        [
+            (PackageKind.terminology.value, TERMINOLOGY_MODELS),
+            (PackageKind.application_data.value, APPLICATION_DATA_MODELS),
+            (PackageKind.study.value, STUDY_MODELS),
+        ],
+    )
     return PackageKindInference(
-        package_kind=None,
-        reason=f"Records do not determine one package kind ({summary}).",
+        package_kind=PackageKind(kind) if kind is not None else None,
+        reason=reason,
     )
 
 

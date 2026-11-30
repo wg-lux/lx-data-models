@@ -1,13 +1,13 @@
 """Portable time evidence reusing exact video segment timeline references."""
 
-from fractions import Fraction
 from typing import Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.model import FrozenContractModel
 
-from .time import PtsTimestamp, TimeOffset
+from .time import PtsTimestamp, TimeOffset, Timestamp
 from .video_segment_timeline import VideoSegmentTimelineCoordinates
 
 TimestampKind = Literal["pts", "electrosurgery", "examination"]
@@ -23,17 +23,33 @@ class TimeVideoReference(FrozenContractModel):
             if self.timeline == "generation"
             else self.coordinates.recording
         )
-        if coordinates is None:
-            raise ValueError("Recording clock references require verified coordinates")
-        if Fraction(timestamp.time_base_num, timestamp.time_base_den) != Fraction(
-            coordinates.time_base_num, coordinates.time_base_den
-        ):
-            raise ValueError("PTS time base disagrees with the referenced video")
-        if timestamp.ticks not in (
-            coordinates.first_presentation_timestamp,
-            coordinates.last_presentation_timestamp,
-        ):
-            raise ValueError("PTS must identify an exact referenced segment endpoint")
+        endpoint_fields = (
+            (
+                coordinates.time_base_num,
+                coordinates.time_base_den,
+                coordinates.first_presentation_timestamp,
+                coordinates.last_presentation_timestamp,
+            )
+            if coordinates is not None
+            else None
+        )
+        _rust_core.validate_pts_clock_reference(
+            timestamp.ticks,
+            timestamp.time_base_num,
+            timestamp.time_base_den,
+            endpoint_fields,
+        )
+
+
+def _clock_anchor(
+    anchor: Timestamp,
+) -> tuple[str, TimestampKind, tuple[int, int] | None]:
+    time_base = (
+        None
+        if anchor.kind == "examination"
+        else (anchor.time_base_num, anchor.time_base_den)
+    )
+    return anchor.clock_id, anchor.kind, time_base
 
 
 class TimeOffsetEvidence(FrozenContractModel):
@@ -47,19 +63,11 @@ class TimeOffsetEvidence(FrozenContractModel):
     @model_validator(mode="after")
     def validate_video_references(self) -> Self:
         anchors = (self.offset.reference, self.offset.target)
-        pts_clocks = {anchor.clock_id for anchor in anchors if anchor.kind == "pts"}
-        if set(self.video_references) != pts_clocks:
-            raise ValueError("Video references must match exactly the PTS clock IDs")
-        if anchors[0].clock_id == anchors[1].clock_id and (
-            anchors[0].kind != anchors[1].kind
-            or (
-                anchors[0].kind != "examination"
-                and anchors[1].kind != "examination"
-                and Fraction(anchors[0].time_base_num, anchors[0].time_base_den)
-                != Fraction(anchors[1].time_base_num, anchors[1].time_base_den)
-            )
-        ):
-            raise ValueError("One clock identity must have one kind and time base")
+        _rust_core.validate_time_offset_clocks(
+            _clock_anchor(anchors[0]),
+            _clock_anchor(anchors[1]),
+            set(self.video_references),
+        )
         for anchor in anchors:
             if isinstance(anchor, PtsTimestamp):
                 self.video_references[anchor.clock_id].validate_timestamp(anchor)

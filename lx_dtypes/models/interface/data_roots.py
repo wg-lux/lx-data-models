@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from lx_dtypes import _rust_core
+
 
 def package_data_root() -> Path:
     """Return the ``lx_dtypes/data`` directory of the installed package."""
@@ -41,13 +43,4 @@ def module_search_root(config_path: Path) -> Path:
     Historical bundles and independently authored module trees retain their
     enclosing directory as the discovery scope.
     """
-    root = config_path.parent.parent
-    for ancestor in config_path.parents:
-        if ancestor.name == "versions":
-            break
-        if (
-            ancestor.name in {"terminology", "report_templates"}
-            and ancestor.parent.name == "data"
-        ):
-            return ancestor.parent
-    return root
+    return Path(_rust_core.module_search_root(config_path))

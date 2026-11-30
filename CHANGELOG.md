@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - Unreleased
+
+### Changed
+
+- Ship the Rust core inside the normal lx-dtypes distribution. It handles
+  report-template validation against runtime ledgers, knowledge-base loading
+  and integrity, YAML composition, and selected domain operations behind the
+  existing Python APIs. This release provides a CPython 3.12 Linux x86-64
+  wheel. The source build requires a POSIX system and a Rust toolchain.
+
 ## [0.7.6] - Unreleased
 
 ### Added

@@ -30,11 +30,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Test native code
+        run: cargo test --locked --manifest-path rust/Cargo.toml
+
       - name: Install dependencies
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install '.[dev]'
+          .venv/bin/python -m pip install -e '.[dev]'
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run pre-commit quality gate
@@ -47,7 +50,23 @@ jobs:
         run: pytest tests -q --cov=lx_dtypes --junitxml=junit.xml
 
       - name: Build and verify distribution
-        run: python -m lx_dtypes.scripts.release build
+        run: MATURIN_PEP517_ARGS=--locked python -m lx_dtypes.scripts.release build
+
+      - name: Verify and test the installed wheel
+        run: |
+          python scripts/verify_wheel.py dist/*.whl
+          wheel_site="$RUNNER_TEMP/lx-dtypes-wheel"
+          python -m pip install --no-deps --target "$wheel_site" dist/*.whl
+          export PYTHONPATH="$wheel_site:$GITHUB_WORKSPACE"
+          export PYTHONSAFEPATH=1
+          python - "$wheel_site" <<'PY'
+          import sys
+          from pathlib import Path
+          from lx_dtypes import _rust_core
+          assert Path(_rust_core.__file__).is_relative_to(sys.argv[1])
+          PY
+          python -m pytest tests -q -o addopts='' --import-mode=importlib -n 4 --dist=loadscope \
+            -k 'not test_retained_release_bundle_is_immutable and not test_repository_release_files_agree'
 
       - name: Upload coverage reports to Codecov
         if: github.event_name == 'push' || github.event_name == 'pull_request'

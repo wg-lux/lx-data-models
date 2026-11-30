@@ -87,6 +87,9 @@ in
     };
   };
 
+  # uv sync builds the lx_dtypes._rust_core extension from rust/ with maturin.
+  languages.rust.enable = true;
+
   scripts = {
     export-nix-vars.exec = ''
       cat > .devenv-vars.json << EOF
@@ -157,6 +160,22 @@ in
     export PATH="$VIRTUAL_ENV/bin:$PATH"
 
     env-setup
+
+    # VS Code's git credential prompt and commit editor run VS Code's own
+    # Electron binary. Inheriting this shell's Nix LD_LIBRARY_PATH makes it load
+    # libraries built for a newer glibc, so it crashes and `git push` fails
+    # authentication. Run only those helpers without the Nix library path.
+    for helper_var in VSCODE_GIT_ASKPASS_NODE VSCODE_GIT_EDITOR_NODE; do
+      helper_target="''${!helper_var:-}"
+      case "$helper_target" in
+        "" | "${config.devenv.state}"/vscode-*) continue ;;
+      esac
+      helper_wrapper="${config.devenv.state}/vscode-$helper_var"
+      mkdir -p "${config.devenv.state}"
+      printf '#!/bin/sh\nunset LD_LIBRARY_PATH\nexec "%s" "$@"\n' "$helper_target" > "$helper_wrapper"
+      chmod +x "$helper_wrapper"
+      export "$helper_var=$helper_wrapper"
+    done
 
     use_editor_kb() {
       export LX_DTYPES_KB_REGISTRY="$LX_DTYPES_EDITOR_KB_REGISTRY"

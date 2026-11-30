@@ -269,7 +269,8 @@ def test_evaluate_classification_validator_exists_and_condition() -> None:
                     {"classification": "size_mm", "value": "size_mm_choice"},
                     {"classification": "size_mm", "value": 12},
                 ],
-            }
+            },
+            {"finding": "esophagus_polyp", "classifications": []},
         ],
     )
     failing_condition = evaluate_classification_validator_runtime(
@@ -293,6 +294,7 @@ def test_evaluate_classification_validator_exists_and_condition() -> None:
         "classification_value_not_present"
     )
     assert valued_exists["ok"] is True
+    assert valued_exists["matched_occurrences"] == 2
     assert failing_condition["ok"] is False
     assert failing_condition["triggered_occurrences"] == 1
 

@@ -17,6 +17,9 @@ entrypoints:
 - name: Standardized demo export
   file: usage_example.py
   purpose: Regenerate complete CSV tables from the synthetic STAR upper-GI ledger
+- name: Release wheel verification
+  file: verify_wheel.py
+  purpose: Verify packaged resources, Python entry points and the native extension.
 - name: Context validator
   file: lint_structure.py
   purpose: Check strict schemas, references, and graph consistency

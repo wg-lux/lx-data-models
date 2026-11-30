@@ -1,6 +1,7 @@
 {
   lib,
   python312Packages,
+  rustPlatform,
   ffmpeg-headless,
   tesseract,
   glib,
@@ -11,7 +12,7 @@
 let
   py = python312Packages;
   pname = "lx-dtypes";
-  version = "0.1.1";
+  version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
 
   src = lib.cleanSourceWith {
     src = ./.;
@@ -35,9 +36,13 @@ let
         ignored_prefixes = [
           "docs/_build/"
           "htmlcov/"
+          "rust/target/"
         ];
       in
-      !(builtins.elem base ignored_base_names || lib.any (prefix: lib.hasPrefix prefix rel) ignored_prefixes);
+      # Locally built extension modules are rebuilt from rust/ by maturin.
+      !(builtins.elem base ignored_base_names
+        || lib.any (prefix: lib.hasPrefix prefix rel) ignored_prefixes
+        || lib.hasSuffix ".so" base);
   };
 
   python_deps = with py; [
@@ -71,8 +76,13 @@ py.buildPythonPackage {
   inherit pname version src;
   pyproject = true;
 
+  # lx_dtypes._rust_core is a PyO3 extension built by maturin from rust/.
+  cargoDeps = rustPlatform.importCargoLock { lockFile = ./rust/Cargo.lock; };
+  cargoRoot = "rust";
+
   nativeBuildInputs = [
-    py.hatchling
+    rustPlatform.cargoSetupHook
+    rustPlatform.maturinBuildHook
   ];
 
   propagatedBuildInputs = python_deps;
@@ -84,6 +94,7 @@ py.buildPythonPackage {
   ] ++ runtime_tools;
 
   pythonImportsCheck = [
+    "lx_dtypes._rust_core"
     "lx_dtypes"
     "lx_dtypes.models.interface"
   ];

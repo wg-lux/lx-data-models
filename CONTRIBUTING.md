@@ -31,7 +31,8 @@ participation to keep the community safe and productive.
    git remote add upstream https://github.com/wg-lux/lx-data-models.git
    ```
 
-2. **Install the development environment** with Python 3.12 and `uv`
+2. **Install the development environment** with Python 3.12, `uv`, Rust,
+   and a C linker on Linux or macOS.
 
    ```bash
    uv sync --extra dev
@@ -151,8 +152,8 @@ setup templates, migrations, and `py.typed` remain part of the library.
    two artifacts for the intended version; `dist/` can contain older builds.
 4. Commit the reviewed release changes, tag that commit with `vX.Y.Z`, and push
    the tag. Publish its GitHub release to trigger the `Publish` workflow.
-5. The workflow also checks an installed wheel outside the checkout, then uses
-   the protected `testpypi` and `pypi` environments and Trusted Publishers.
+5. The workflow builds and checks a CPython 3.12 manylinux x86-64 wheel,
+   then uses the protected `testpypi` and `pypi` environments and Trusted Publishers.
    Manual dispatch publishes to TestPyPI only.
 
 To provision a historical KB version for runtime lookup:

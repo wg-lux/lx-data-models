@@ -256,6 +256,9 @@ class KnowledgeBaseReporting:
             template,
             classification_validators=classification_validators,
             classification_validator_names=classification_validator_names,
+            per_occurrence_classification_validators=frozenset(
+                classification_validators.keys() - explicit_classification_validators
+            ),
             intervention_validators=self.kb.intervention_validator,
             unit_validators=self.kb.unit_validator,
             findings_validators=self.kb.findings_validator,

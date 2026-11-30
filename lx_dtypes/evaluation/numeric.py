@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 from pathlib import Path
 
 import yaml
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.contracts.numeric_classification import (
     NumericClassificationResult,
     NumericClassificationRules,
@@ -94,19 +94,15 @@ def classify_measurement(
         or measurement.descriptor != rules.input_descriptor
     ):
         raise ValueError("measurement unit or descriptor differs from numeric rules")
-    if rules.resolution == "whole_number" and not measurement.value.is_integer():
-        raise ValueError(
-            "this rule set requires a whole-number measurement; no rounding is applied"
-        )
-    matches = [rule for rule in rules.rules if rule.contains(measurement.value)]
-    if len(matches) != 1:
-        raise ValueError("measurement is outside the classification domain")
+    index = _rust_core.classify(
+        measurement.value, rules.resolution == "whole_number", rules._rule_fields()
+    )
     return NumericClassificationResult(
         measurement=measurement,
         knowledge_base=rules.knowledge_base,
         classification=rules.classification,
-        choice=matches[0].choice,
-        rules_sha256=sha256(rules.model_dump_json().encode("utf-8")).hexdigest(),
+        choice=rules.rules[index].choice,
+        rules_sha256=_rust_core.rules_digest(rules.model_dump_json().encode("utf-8")),
     )
 
 

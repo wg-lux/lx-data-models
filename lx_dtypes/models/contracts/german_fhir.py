@@ -6,10 +6,11 @@ the KBV terminology canonicals referenced by ``de.gematik.epa.medication``.
 
 from __future__ import annotations
 
-import re
 from typing import Annotated, Final
 
 from pydantic import AfterValidator
+
+from lx_dtypes import _rust_core
 
 KVID_10_SYSTEM: Final = "http://fhir.de/sid/gkv/kvid-10"
 IDENTIFIER_TYPE_DE_BASIS_SYSTEM: Final = (
@@ -28,9 +29,6 @@ KBV_BMP_DOSIEREINHEIT_SYSTEM: Final = (
 )
 UCUM_SYSTEM: Final = "http://unitsofmeasure.org"
 
-_KVNR_PATTERN = re.compile(r"[A-Z][0-9]{9}")
-_PZN_PATTERN = re.compile(r"[0-9]{8}")
-
 
 def is_valid_kvnr(value: str) -> bool:
     """Validate the unchangeable 10-character part of a KVNR (GKV-Versichertennummer).
@@ -40,24 +38,13 @@ def is_valid_kvnr(value: str) -> bool:
     and the sum modulo 10 is the trailing check digit.
     """
 
-    if not _KVNR_PATTERN.fullmatch(value):
-        return False
-    digits = f"{ord(value[0]) - ord('A') + 1:02d}{value[1:9]}"
-    total = 0
-    for index, digit in enumerate(digits):
-        product = int(digit) * (1 if index % 2 == 0 else 2)
-        total += product // 10 + product % 10
-    return total % 10 == int(value[9])
+    return _rust_core.fhir_is_valid_kvnr(value)
 
 
 def is_valid_pzn(value: str) -> bool:
     """Validate an 8-digit PZN (IFA modulo-11 check digit; remainder 10 is never issued)."""
 
-    if not _PZN_PATTERN.fullmatch(value):
-        return False
-    remainder = sum(int(digit) * weight for weight, digit in enumerate(value[:7], 1))
-    remainder %= 11
-    return remainder != 10 and remainder == int(value[7])
+    return _rust_core.fhir_is_valid_pzn(value)
 
 
 def _validate_kvnr(value: str) -> str:

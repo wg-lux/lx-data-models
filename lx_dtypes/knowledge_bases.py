@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from functools import lru_cache
-from hashlib import sha256
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from pathlib import Path, PurePosixPath
@@ -13,6 +11,7 @@ from typing import Literal, Self
 import yaml
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.contracts.package_kind import PackageKind
 from lx_dtypes.models.interface.data_roots import module_search_root
 from lx_dtypes.models.model import DtypesModel
@@ -226,11 +225,11 @@ class PackagedKnowledgeBaseCatalog(DtypesModel):
 
     @model_validator(mode="after")
     def validate_catalog(self) -> Self:
-        identities = [(item.module_name, item.version) for item in self.knowledge_bases]
-        duplicates = sorted(
-            f"{module_name}@{version}"
-            for (module_name, version), count in Counter(identities).items()
-            if count > 1
+        duplicates, invalid_defaults = _rust_core.knowledge_base_catalog_violations(
+            [
+                (item.module_name, item.version, item.default)
+                for item in self.knowledge_bases
+            ]
         )
         if duplicates:
             raise ValueError(
@@ -239,13 +238,6 @@ class PackagedKnowledgeBaseCatalog(DtypesModel):
                 + ". Each published release needs a distinct version; use "
                 f"`{CATALOG_TOOL} new-version <module> <next-version>`."
             )
-        modules = {item.module_name for item in self.knowledge_bases}
-        default_counts = Counter(
-            item.module_name for item in self.knowledge_bases if item.default
-        )
-        invalid_defaults = sorted(
-            module_name for module_name in modules if default_counts[module_name] != 1
-        )
         if invalid_defaults:
             raise ValueError(
                 "each packaged module must have exactly one default version: "
@@ -279,33 +271,9 @@ class PackagedKnowledgeBaseIntegrityError(PackagedKnowledgeBaseResourceError):
     """Raised when packaged bytes do not match their declared digest."""
 
 
-_ROOT_RESOURCE_PATH = PurePosixPath()
-
-
-def _iter_yaml_resources(
-    root: Traversable,
-    relative_to: PurePosixPath = _ROOT_RESOURCE_PATH,
-) -> tuple[tuple[PurePosixPath, Traversable], ...]:
-    resources: list[tuple[PurePosixPath, Traversable]] = []
-    for child in sorted(root.iterdir(), key=lambda item: item.name):
-        relative_path = relative_to / child.name
-        if child.is_dir():
-            resources.extend(_iter_yaml_resources(child, relative_path))
-        elif child.is_file() and relative_path.suffix.lower() in {".yaml", ".yml"}:
-            resources.append((relative_path, child))
-    return tuple(resources)
-
-
 def knowledge_base_content_sha256(root: Traversable) -> str:
     """Hash YAML paths and bytes in deterministic POSIX-path order."""
-
-    digest = sha256()
-    for relative_path, resource in _iter_yaml_resources(root):
-        digest.update(relative_path.as_posix().encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(resource.read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()
+    return _rust_core.knowledge_base_content_sha256(root)
 
 
 @lru_cache(maxsize=1)

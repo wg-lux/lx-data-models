@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.model import FrozenContractModel
 
 from .knowledge_base import KnowledgeBaseIdentity
@@ -35,12 +36,12 @@ class NumericClassificationRule(_StrictModel):
     lower_inclusive: bool
     upper_inclusive: bool
 
+    def _interval_fields(self) -> tuple[float, float | None, bool, bool]:
+        return self.lower, self.upper, self.lower_inclusive, self.upper_inclusive
+
     @model_validator(mode="after")
     def validate_interval(self) -> Self:
-        if self.upper is not None and self.upper <= self.lower:
-            raise ValueError("upper must exceed lower")
-        if self.upper is None and self.upper_inclusive:
-            raise ValueError("an unbounded upper endpoint cannot be inclusive")
+        _rust_core.validate_interval(*self._interval_fields())
         return self
 
     def contains(self, value: float) -> bool:
@@ -68,17 +69,12 @@ class NumericClassificationRules(_StrictModel):
     def accept_yaml_sequence(cls, value: object) -> object:
         return tuple(value) if isinstance(value, list) else value
 
+    def _rule_fields(self) -> list[tuple[str, float, float | None, bool, bool]]:
+        return [(rule.choice, *rule._interval_fields()) for rule in self.rules]
+
     @model_validator(mode="after")
     def validate_partition(self) -> Self:
-        if len({rule.choice for rule in self.rules}) != len(self.rules):
-            raise ValueError("choice names must be unique")
-        for left, right in zip(self.rules, self.rules[1:]):
-            if left.upper != right.lower:
-                raise ValueError("rules must be ordered without gaps or overlaps")
-            if left.upper_inclusive == right.lower_inclusive:
-                raise ValueError("each shared endpoint must belong to exactly one rule")
-        if self.rules[-1].upper is not None:
-            raise ValueError("the last rule must have an unbounded upper endpoint")
+        _rust_core.validate_partition(self._rule_fields())
         return self
 
 

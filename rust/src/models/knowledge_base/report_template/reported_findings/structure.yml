@@ -1,0 +1,27 @@
+version: 1
+tier: package
+path: rust/src/models/knowledge_base/report_template/reported_findings
+parent: ../../../structure.yml
+summary: Normalization of runtime ledger evidence for report validators, terminology, and FHIR.
+responsibilities:
+- Preserve occurrence order and normalize classification and intervention identifiers.
+- Adjust classification values and units to the existing normalized ledger contract.
+boundaries:
+- The Python compatibility adapter retains the semantics of mapping and sequence objects.
+entrypoints:
+- name: Ledger normalization
+  file: mod.rs
+  purpose: Normalize captured findings, classifications, units, and interventions.
+dependencies:
+  internal: []
+  external:
+  - PyO3 for compatibility value access
+submodules: []
+contracts:
+- name: Python entry point
+  doc: ../../../../../../lx_dtypes/models/knowledge_base/report_template/ReportedFindings.py
+tests:
+  directory: ../../../../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --lib reported_findings
+files:
+- python.rs

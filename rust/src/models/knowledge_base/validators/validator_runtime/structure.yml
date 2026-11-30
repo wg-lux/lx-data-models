@@ -1,0 +1,35 @@
+version: 1
+tier: package
+path: rust/src/models/knowledge_base/validators/validator_runtime
+parent: ../../../structure.yml
+summary: Port of lx_dtypes/models/knowledge_base/validators/ValidatorRuntime.py comparing report templates with normalized runtime ledger occurrences.
+responsibilities:
+- Preserve the distinction between satisfied conditions, failed conditions, and missing data.
+- Evaluate finding, classification, intervention, and unit rules in occurrence order.
+- Resolve examination validator dependencies and report failures in template order.
+- Map Python input and output objects at the extension boundary.
+boundaries:
+- The host builds and authorizes ledger requests.
+- The owning package normalizes ledger data and localizes validation issues.
+entrypoints:
+- name: Validator runtime module
+  file: mod.rs
+  purpose: Public types for evaluating rules against a ledger.
+- name: Python integration
+  file: python.rs
+  purpose: Convert existing normalized Python inputs to Rust and return validation events.
+dependencies:
+  internal: []
+  external:
+  - PyO3 for the CPython extension
+submodules: []
+contracts:
+- name: Report template infrastructure
+  doc: ../../../../../../docs/guides/report-template-infrastructure.md
+tests:
+  directory: ../../../../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test validator_runtime
+files:
+- condition.rs
+- dependencies.rs
+- ledger.rs

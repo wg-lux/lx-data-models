@@ -1,0 +1,33 @@
+version: 1
+tier: package
+path: rust
+parent: ../structure.yml
+summary: Native shared domain operations and the lx_dtypes._rust_core extension.
+responsibilities:
+- Build the single native extension shipped in lx-dtypes.
+- Keep native modules organized by their lx_dtypes domain.
+boundaries:
+- Python owns public model types and validation messages.
+- Applications own persistence and HTTP wire contracts.
+entrypoints:
+- name: Crate manifest
+  file: Cargo.toml
+  purpose: Locked Rust dependencies and the Python build feature.
+dependencies:
+  internal: []
+  external:
+  - Rust and Cargo
+  - maturin
+submodules:
+- name: src
+  path: src
+  manifest: src/structure.yml
+  summary: Native lx_dtypes operations and their CPython bindings.
+contracts:
+- name: Native extension interface
+  doc: ../lx_dtypes/_rust_core.pyi
+tests:
+  directory: tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml
+files:
+- Cargo.lock

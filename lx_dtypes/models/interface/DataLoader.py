@@ -70,16 +70,26 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.base.app_base_model.pydantic.AppBaseModel import AppBaseModel
-from lx_dtypes.models.interface.data_roots import module_search_root
 from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
-from lx_dtypes.utils.dataloader import (
-    _default_dataloader_dirs_factory,
-    resolve_kb_module_load_order,
-)
+from lx_dtypes.utils.dataloader import _default_dataloader_dirs_factory
 
 if TYPE_CHECKING:
     from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
+
+
+_Relation = Literal["root", "module", "dependency"]
+# (name, source_file, depends_on, modules) as lx_dtypes._rust_core reads them.
+_ConfigFields = tuple[str, Path | None, list[str], list[str]]
+
+
+def _config_fields(name: str, config: "KnowledgeBaseConfig") -> _ConfigFields:
+    return (name, config.source_file, list(config.depends_on), list(config.modules))
+
+
+def _context_fields(config: "KnowledgeBaseConfig | None") -> _ConfigFields | None:
+    return None if config is None else _config_fields(config.name, config)
 
 
 class ModuleConfigNotFoundError(ValueError):
@@ -168,15 +178,12 @@ class DataLoader(AppBaseModel):
         """
         if not self.module_configs:
             self.load_module_configs()
-        root = self._get_initialized_config(module_name)
-        return (
-            root,
-            *(
-                self._get_initialized_config(
-                    name, context_config=root, relation="module"
-                )
-                for name in root.modules
-            ),
+        names, configs = self._catalog()
+        return tuple(
+            self._initialized_copy(configs[index], modules)
+            for index, modules in _rust_core.data_loader_resolved_module_configs(
+                self.input_dirs, names, module_name
+            )
         )
 
     def fetch_config_yamls(self) -> list[Path]:
@@ -185,14 +192,10 @@ class DataLoader(AppBaseModel):
         Missing or non-directory inputs are skipped silently here; a module
         that is then absent fails later with :class:`ModuleConfigNotFoundError`.
         """
-        config_files: list[Path] = []
-        for input_dir in self.input_dirs:
-            if not input_dir.exists() or not input_dir.is_dir():
-                continue
-
-            config_files.extend(input_dir.rglob("config.yaml"))
-
-        return config_files
+        return [
+            Path(path)
+            for path in _rust_core.data_loader_fetch_config_yamls(self.input_dirs)
+        ]
 
     def load_module_configs(self) -> None:
         """(Re)discover and parse every ``config.yaml``, replacing cached configs.
@@ -205,9 +208,12 @@ class DataLoader(AppBaseModel):
         changing files on disk.
         """
 
-        config_files = sorted(
-            {config_file.resolve() for config_file in self.fetch_config_yamls()}
-        )
+        config_files = [
+            Path(path)
+            for path in _rust_core.data_loader_resolve_config_files(
+                self.fetch_config_yamls()
+            )
+        ]
         self.module_configs = {}
         self.module_config_candidates = {}
         for config_file in config_files:
@@ -238,30 +244,40 @@ class DataLoader(AppBaseModel):
         if not self.module_configs:
             self.load_module_configs()
 
-        stored_config = self.resolve_module_config(
+        names, configs = self._catalog()
+        index, modules = _rust_core.data_loader_initialized_config(
+            self.input_dirs,
+            names,
             module_name,
-            context_config=context_config,
-            relation=relation,
+            _context_fields(context_config),
+            relation,
         )
+        return self._initialized_copy(configs[index], modules)
 
-        kb_config = stored_config.model_copy(deep=True)
+    def _catalog(self) -> tuple[list[_ConfigFields], list["KnowledgeBaseConfig"]]:
+        """Every candidate per referenced name, in ``_configs_for_name`` order.
 
-        # Preserve declared order but ensure dependencies are placed ahead of dependents.
-        requested_modules = list(
-            dict.fromkeys([*kb_config.depends_on, *kb_config.modules])
-        )
-        if not requested_modules:
-            return kb_config
+        Names are the lookup keys, so configs set directly by callers resolve
+        under the key they were stored with.
+        """
+        names: list[_ConfigFields] = []
+        configs: list[KnowledgeBaseConfig] = []
+        for name in dict.fromkeys(
+            [*self.module_config_candidates, *self.module_configs]
+        ):
+            for config in self._configs_for_name(name):
+                names.append(_config_fields(name, config))
+                configs.append(config)
+        return names, configs
 
-        module_configs, preferred_order = self._collect_module_closure(
-            requested_modules,
-            context_config=kb_config,
-        )
-        load_order = resolve_kb_module_load_order(
-            module_configs,
-            preferred_order,
-        )
-        kb_config.modules = load_order
+    @staticmethod
+    def _initialized_copy(
+        config: "KnowledgeBaseConfig", modules: list[str] | None
+    ) -> "KnowledgeBaseConfig":
+        """A copy whose ``modules`` lists the resolved closure, when it has one."""
+        kb_config = config.model_copy(deep=True)
+        if modules is not None:
+            kb_config.modules = modules
         return kb_config
 
     def _configs_for_name(self, module_name: str) -> list["KnowledgeBaseConfig"]:
@@ -293,54 +309,15 @@ class DataLoader(AppBaseModel):
         The order is documented in the module docstring under "Which config
         wins when a name appears more than once".
         """
-        candidates = self._configs_for_name(module_name)
-        if not candidates:
-            if relation == "dependency":
-                raise ModuleConfigNotFoundError(
-                    f"Module '{module_name}' is referenced but no configuration was loaded for it."
-                )
-            raise ModuleConfigNotFoundError(
-                f"Module '{module_name}' is not loaded. Call 'load_module_configs' first."
-            )
-
-        preferred_paths = self._preferred_config_paths(
+        names, configs = self._catalog()
+        index = _rust_core.data_loader_resolve_module_config(
+            self.input_dirs,
+            names,
             module_name,
-            context_config=context_config,
-            relation=relation,
+            _context_fields(context_config),
+            relation,
         )
-        for preferred_path in preferred_paths:
-            matched = [
-                candidate
-                for candidate in candidates
-                if candidate.source_file is not None
-                and candidate.source_file.resolve() == preferred_path
-            ]
-            if len(matched) == 1:
-                return matched[0]
-
-        # Semantic module names need not match directory names. Prefer the
-        # caller's release tree over unrelated retained copies of that module.
-        if context_config is not None and context_config.source_file is not None:
-            scope = module_search_root(context_config.source_file)
-            scoped = [
-                candidate
-                for candidate in candidates
-                if candidate.source_file is not None
-                and module_search_root(candidate.source_file) == scope
-            ]
-            if scoped:
-                candidates = scoped
-
-        if len(candidates) == 1:
-            return candidates[0]
-
-        candidate_paths = ", ".join(
-            str(candidate.source_file or "<unknown>") for candidate in candidates
-        )
-        raise AmbiguousModuleConfigError(
-            f"Module '{module_name}' is ambiguous; found multiple config.yaml "
-            f"candidates: {candidate_paths}."
-        )
+        return configs[index]
 
     def _preferred_config_paths(
         self,
@@ -358,71 +335,17 @@ class DataLoader(AppBaseModel):
         ``<input_dir>/<name>`` match, else a unique canonical category match.
         An empty list defers to release-tree scoping.
         """
-        if context_config is not None and context_config.source_file is not None:
-            context_dir = context_config.source_file.parent
-            if relation == "module":
-                contextual_paths = [
-                    (context_dir / module_name / "config.yaml").resolve(),
-                    (context_dir.parent / module_name / "config.yaml").resolve(),
-                ]
-            else:
-                contextual_paths = [
-                    (context_dir.parent / module_name / "config.yaml").resolve(),
-                    (context_dir / module_name / "config.yaml").resolve(),
-                ]
-            canonical_paths = [
-                (input_dir / category / module_name / "config.yaml").resolve()
-                for input_dir in self.input_dirs
-                for category in ("terminology", "report_templates")
-            ]
-            # Some grouped packages declare their semantic module name in the
-            # terminology/config.yaml manifest (for example DGVS_Terminology).
-            # Matching still requires this exact path among that name's configs.
-            grouped_paths = [
-                (context_dir.parent / "terminology" / "config.yaml").resolve(),
-                *[
-                    (input_dir / "terminology" / "config.yaml").resolve()
-                    for input_dir in self.input_dirs
-                ],
-            ]
-            root_paths = [
-                (input_dir / module_name / "config.yaml").resolve()
-                for input_dir in self.input_dirs
-            ]
-            return [*contextual_paths, *canonical_paths, *root_paths, *grouped_paths]
-
-        if relation == "root":
-            root_matches = [
-                (input_dir / module_name / "config.yaml").resolve()
-                for input_dir in self.input_dirs
-            ]
-            candidate_paths = {
-                candidate.source_file.resolve()
-                for candidate in self._configs_for_name(module_name)
-                if candidate.source_file is not None
-            }
-            matches = [path for path in root_matches if path in candidate_paths]
-            if len(matches) == 1:
-                return [matches[0]]
-            if not matches:
-                # Historical bundles may contain their own scoped terminology.
-                # An unversioned authoring scan still has one canonical location.
-                terminology_matches = [
-                    (input_dir / category / module_name / "config.yaml").resolve()
-                    for input_dir in self.input_dirs
-                    for category in ("terminology", "report_templates")
-                ]
-                terminology_matches.extend(
-                    (input_dir / "terminology" / "config.yaml").resolve()
-                    for input_dir in self.input_dirs
-                )
-                canonical_matches = [
-                    path for path in terminology_matches if path in candidate_paths
-                ]
-                if len(canonical_matches) == 1:
-                    return canonical_matches
-
-        return []
+        names, _ = self._catalog()
+        return [
+            Path(path)
+            for path in _rust_core.data_loader_preferred_config_paths(
+                self.input_dirs,
+                names,
+                module_name,
+                _context_fields(context_config),
+                relation,
+            )
+        ]
 
     def _collect_module_closure(
         self,
@@ -432,38 +355,14 @@ class DataLoader(AppBaseModel):
     ) -> tuple[dict[str, "KnowledgeBaseConfig"], list[str]]:
         """Resolve the transitive closure across dependency and module edges."""
 
-        resolved: dict[str, KnowledgeBaseConfig] = {}
-        visiting: set[str] = set()
-        preferred_order: list[str] = []
-
-        def visit(name: str, parent_config: "KnowledgeBaseConfig | None") -> None:
-            if name in resolved:
-                return
-            if name in visiting:
-                raise ValueError(
-                    "Circular dependency or module reference detected while "
-                    f"visiting '{name}'."
-                )
-
-            module_config = self.resolve_module_config(
-                name,
-                context_config=parent_config,
-                relation=self._reference_relation(name, parent_config),
-            )
-
-            visiting.add(name)
-            preferred_order.append(name)
-            for dependency in module_config.depends_on:
-                visit(dependency, module_config)
-            for child_module in module_config.modules:
-                visit(child_module, module_config)
-            visiting.remove(name)
-            resolved[name] = module_config
-
-        for module_name in module_names:
-            visit(module_name, context_config)
-
-        return resolved, preferred_order
+        names, configs = self._catalog()
+        resolved, preferred_order = _rust_core.data_loader_collect_module_closure(
+            self.input_dirs,
+            names,
+            module_names,
+            _context_fields(context_config),
+        )
+        return {name: configs[index] for name, index in resolved}, preferred_order
 
     def _reference_relation(
         self,

@@ -74,6 +74,22 @@ These terms are easy to blur together. Keep them separate:
   A versioned, server-generated evidence contract for the applicable concepts,
   values, validators, and payload paths of one report.
 
+## Native runtime
+
+The normal lx-dtypes wheel includes `lx_dtypes._rust_core`. The Python
+reporting APIs normalize the ledger payload, select template rules, and build
+typed results with localized messages. Rust evaluates the selected rules
+against the captured occurrences and computes evidence and concept coverage.
+Generated classification requirements can report missing values per occurrence.
+
+The native crate lives under `rust/`, with modules grouped by their Python
+domain. The existing Python model imports and shared reporting contracts are
+the host integration surface. Endoreg owns its application HTTP schemas.
+
+Run the native tests with `cargo test --locked --manifest-path rust/Cargo.toml`
+and build the distribution with `uv run lx-dtypes-release build`. The build
+requires a Rust toolchain and a C linker.
+
 ## Status Summary
 
 Current state:

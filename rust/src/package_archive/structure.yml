@@ -1,0 +1,26 @@
+version: 1
+tier: package
+path: rust/src/package_archive
+parent: ../structure.yml
+summary: Bounded ZIP member and package layout validation.
+responsibilities:
+- Enforce portable relative names and reject duplicate, conflicting, or symlink ZIP entries.
+- Track decoded payload budgets and verify package root layout and manifest identity.
+boundaries:
+- The Python compatibility adapter reads the ZIP stream and parses the authored manifest.
+entrypoints:
+- name: Package archive policy
+  file: mod.rs
+  purpose: Validate members and manifests before package use.
+- name: CPython bindings
+  file: python.rs
+  purpose: Expose archive policy through the existing Python boundary.
+dependencies:
+  internal: []
+  external:
+  - PyO3 for CPython bindings
+submodules: []
+contracts: []
+tests:
+  directory: ../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test package_archive

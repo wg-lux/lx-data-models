@@ -16,6 +16,9 @@ entrypoints:
 - name: Agent guide
   file: AGENTS.md
   purpose: Contribution and context protocol
+- name: Release workflow
+  file: .github/workflows/publish.yml
+  purpose: Build and verify portable Linux release artifacts.
 - name: Structure linter
   file: scripts/lint_structure.py
   purpose: Validate the context graph
@@ -37,6 +40,10 @@ submodules:
   manifest: lx_dtypes/structure.yml
   summary: Distributable typed library and public lazy exports. Small utility, serialization, factory,
     statistics, and CLI modules remain at this tier.
+- name: rust
+  path: rust
+  manifest: rust/structure.yml
+  summary: Native shared domain operations and the lx_dtypes._rust_core extension.
 - name: docs
   path: docs
   manifest: docs/structure.yml

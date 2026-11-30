@@ -1,0 +1,58 @@
+version: 1
+tier: package
+path: rust/src
+parent: ../structure.yml
+summary: Native lx_dtypes operations and their CPython bindings.
+responsibilities:
+- Infer legacy knowledge-base package kinds.
+- Publish the lx_dtypes._rust_core extension module.
+boundaries:
+- Python-visible behaviour must match the upstream module being replaced.
+entrypoints:
+- name: Crate root
+  file: lib.rs
+  purpose: Public module tree and compatibility re-exports.
+- name: Python module
+  file: python.rs
+  purpose: lx_dtypes._rust_core functions and registration of submodule bindings.
+- name: Package kinds
+  file: package_kinds.rs
+  purpose: Port of lx_dtypes/package_kinds.py infer_legacy_package_kind rules.
+- name: Catalog digest CLI
+  file: bin/lx-dtypes-kb-integrity.rs
+  purpose: Verify all published YAML digests from an installed or unpacked package directory.
+dependencies:
+  internal: []
+  external:
+  - PyO3 for the CPython extension
+submodules:
+- name: evaluation
+  path: evaluation
+  manifest: evaluation/structure.yml
+  summary: Port of lx_dtypes/evaluation numeric classification.
+- name: models
+  path: models
+  manifest: models/structure.yml
+  summary: Shared contracts, knowledge-base module discovery, and validator runtime.
+- name: utils
+  path: utils
+  manifest: utils/structure.yml
+  summary: Shared module ordering and POSIX path compatibility helpers.
+- name: knowledge_bases
+  path: knowledge_bases
+  manifest: knowledge_bases/structure.yml
+  summary: Native packaged knowledge-base catalog and YAML digests.
+- name: package_archive
+  path: package_archive
+  manifest: package_archive/structure.yml
+  summary: Package archive member and manifest policy.
+- name: yaml_parser
+  path: yaml_parser
+  manifest: yaml_parser/structure.yml
+  summary: Native YAML composer bundled with the main extension.
+contracts:
+- name: Python stub
+  doc: ../../lx_dtypes/_rust_core.pyi
+tests:
+  directory: ../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test package_kinds

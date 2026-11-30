@@ -347,9 +347,10 @@ def cmd_current(_: argparse.Namespace) -> int:
 def verify_storage_artifacts(*, version: str, artifacts: list[Path]) -> None:
     """Require library-only archive roots, including for symlink entries."""
     sdist_roots = {
-        ".gitignore",  # Hatch includes VCS exclusion rules when rebuilding wheels.
+        ".gitignore",
         "lx_dtypes",
         "lx_kb_lint.py",
+        "rust",  # Sources of the lx_dtypes._rust_core extension built by maturin.
         "pyproject.toml",
         "README.md",
         "LICENSE",

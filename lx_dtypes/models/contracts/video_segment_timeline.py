@@ -13,6 +13,7 @@ from typing import Literal, NotRequired, Self, TypedDict
 
 from pydantic import Field, model_validator
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.model import FrozenContractModel
 
 RecordingMappingStatus = Literal["verified", "unresolved"]
@@ -58,14 +59,13 @@ class VideoSegmentGenerationCoordinates(FrozenContractModel):
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:
-        if self.last_frame_number < self.first_frame_number:
-            raise ValueError("Segment last frame must not precede its first frame")
-        if (self.last_frame_number == self.first_frame_number) != (
-            self.last_presentation_timestamp == self.first_presentation_timestamp
-        ) or self.last_presentation_timestamp < self.first_presentation_timestamp:
-            raise ValueError(
-                "Generation timestamps must strictly increase with frame number"
-            )
+        _rust_core.validate_segment_timeline_order(
+            False,
+            self.first_frame_number,
+            self.last_frame_number,
+            self.first_presentation_timestamp,
+            self.last_presentation_timestamp,
+        )
         return self
 
 
@@ -83,14 +83,13 @@ class VideoSegmentRecordingCoordinates(FrozenContractModel):
     @model_validator(mode="after")
     def validate_order(self) -> Self:
         # Repetition can map several output frames to one recording frame.
-        if self.last_frame_index < self.first_frame_index:
-            raise ValueError("Recording frame order must not reverse within a segment")
-        if (self.last_frame_index == self.first_frame_index) != (
-            self.last_presentation_timestamp == self.first_presentation_timestamp
-        ) or self.last_presentation_timestamp < self.first_presentation_timestamp:
-            raise ValueError(
-                "Recording timestamps must strictly increase with frame index"
-            )
+        _rust_core.validate_segment_timeline_order(
+            True,
+            self.first_frame_index,
+            self.last_frame_index,
+            self.first_presentation_timestamp,
+            self.last_presentation_timestamp,
+        )
         return self
 
 
@@ -104,11 +103,9 @@ class VideoSegmentTimelineCoordinates(FrozenContractModel):
 
     @model_validator(mode="after")
     def validate_recording_mapping(self) -> Self:
-        verified = self.recording_mapping_status == "verified"
-        if verified != (self.recording is not None):
-            raise ValueError(
-                "Recording coordinates are required exactly for verified ancestry"
-            )
+        _rust_core.validate_segment_recording_mapping(
+            self.recording_mapping_status == "verified", self.recording is not None
+        )
         return self
 
 

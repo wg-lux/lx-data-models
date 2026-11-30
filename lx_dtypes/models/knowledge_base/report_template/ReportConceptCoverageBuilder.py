@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, cast
+
+from lx_dtypes import _rust_core
 
 from .ReportConceptCoverage import (
     REPORT_CONCEPT_COVERAGE_CONTRACT_VERSION,
@@ -80,110 +81,21 @@ def _mapping(value: Any, *, field: str) -> Mapping[str, Any]:
 
 
 def _path_value(payload: Any, path: Sequence[str]) -> tuple[bool, Any]:
-    current = payload
-    for segment in path:
-        if isinstance(current, Mapping):
-            if segment not in current:
-                return False, None
-            current = current[segment]
-            continue
-        if isinstance(current, Sequence) and not isinstance(current, (str, bytes)):
-            try:
-                current = current[int(segment)]
-            except (IndexError, TypeError, ValueError):
-                return False, None
-            continue
-        return False, None
-    return True, current
-
-
-def _strict_equal(left: Any, right: Any) -> bool:
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, list) and isinstance(right, list):
-        return len(left) == len(right) and all(
-            _strict_equal(left_item, right_item)
-            for left_item, right_item in zip(left, right, strict=True)
-        )
-    result = left == right
-    return result if isinstance(result, bool) else False
-
-
-def _value_matches_allowed(value: Any, allowed_values: Sequence[Any]) -> bool | None:
-    if value is None:
-        return None
-    if isinstance(value, list):
-        if not value:
-            return False
-        return all(
-            any(_strict_equal(item, allowed) for allowed in allowed_values)
-            for item in value
-        )
-    if isinstance(value, (Mapping, tuple, set)):
-        return None
-    return any(_strict_equal(value, allowed) for allowed in allowed_values)
-
-
-def _value_matches_constraint(
-    value: Any,
-    concept: ReportTemplateCoverageConcept,
-) -> bool | None:
-    if concept.value_constraint == "non_empty_string":
-        return isinstance(value, str) and bool(value.strip())
-    if concept.value_constraint == "non_empty_string_list":
-        return (
-            isinstance(value, list)
-            and bool(value)
-            and all(isinstance(item, str) and bool(item.strip()) for item in value)
-        )
-    if concept.value_constraint == "number_range":
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        if not math.isfinite(value):
-            return False
-        return bool(
-            concept.numeric_min is not None
-            and concept.numeric_max is not None
-            and concept.numeric_min <= value <= concept.numeric_max
-        )
-    return _value_matches_allowed(value, concept.allowed_values or ())
+    return _rust_core.coverage_path_value(payload, path)
 
 
 def _indexed_mappings(value: object) -> Iterator[tuple[int, Mapping[object, object]]]:
-    """Skip malformed entries without changing their neighbours' evidence indices."""
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        for index, item in enumerate(value):
-            if isinstance(item, Mapping):
-                yield index, item
+    return iter(_rust_core.coverage_indexed_mappings(value))
 
 
-def _matching_classification_choices(
-    finding: Mapping[object, object],
+def _selector_fields(
     selector: ReportTemplateCoverageFindingSelector,
-) -> Iterator[tuple[tuple[str, ...], Mapping[object, object]]]:
-    for classification_index, classification in _indexed_mappings(
-        finding.get("patient_finding_classifications")
-    ):
-        for choice_index, choice in _indexed_mappings(
-            classification.get("patient_finding_classification_choices")
-        ):
-            if choice.get("classification") != selector.classification_name:
-                continue
-            if (
-                selector.classification_choice is not None
-                and choice.get("classification_choice")
-                != selector.classification_choice
-            ):
-                continue
-            yield (
-                (
-                    "patient_finding_classifications",
-                    str(classification_index),
-                    "patient_finding_classification_choices",
-                    str(choice_index),
-                ),
-                choice,
-            )
+) -> _rust_core.CoverageSelector:
+    return (
+        selector.finding_name,
+        selector.classification_name,
+        selector.classification_choice,
+    )
 
 
 def _selected_finding_values(
@@ -191,33 +103,12 @@ def _selected_finding_values(
     selector: ReportTemplateCoverageFindingSelector,
     value_path: Sequence[str] | None,
 ) -> list[tuple[tuple[str, ...], bool, object]]:
-    """Resolve all selector matches in stable payload order.
-
-    ``value_path`` is relative to a selected finding. When a classification is
-    selected, the value is the selected classification choice unless an
-    explicit relative path is supplied.
-    """
-    selected: list[tuple[tuple[str, ...], bool, object]] = []
-    for finding_index, finding in _indexed_mappings(payload.get("patient_findings")):
-        if finding.get("finding") != selector.finding_name:
-            continue
-        finding_path = ("patient_findings", str(finding_index))
-        if not selector.classification_name:
-            exists, value = _path_value(finding, value_path or ())
-            selected.append((finding_path, exists, value))
-            continue
-        selected_choices = [
-            (
-                finding_path + path,
-                *_path_value(choice, value_path or ("classification_choice",)),
-            )
-            for path, choice in _matching_classification_choices(finding, selector)
-        ]
-        selected.extend(
-            selected_choices
-            or [(finding_path + ("patient_finding_classifications",), False, None)]
+    return [
+        (tuple(path), exists, value)
+        for path, exists, value in _rust_core.coverage_selected_values(
+            payload, _selector_fields(selector), value_path or ()
         )
-    return selected
+    ]
 
 
 def _validator_results(validation: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -271,19 +162,22 @@ def _coerce_coverage_concepts(
     )
 
 
+def _constraint_fields(
+    concept: ReportTemplateCoverageConcept,
+) -> _rust_core.CoverageConstraint:
+    return (
+        concept.value_constraint,
+        concept.allowed_values or (),
+        concept.numeric_min,
+        concept.numeric_max,
+    )
+
+
 def _values_validation_status(
     values: Sequence[tuple[bool, object]],
     concept: ReportTemplateCoverageConcept,
 ) -> ReportConceptValidationStatus:
-    """Unknown evidence takes precedence over invalid values across all matches."""
-    if not values:
-        return "missing"
-    if any(not exists or value is None for exists, value in values):
-        return "unknown"
-    matches = [_value_matches_constraint(value, concept) for _, value in values]
-    if any(match is None for match in matches):
-        return "unknown"
-    return "invalid" if any(match is False for match in matches) else "present"
+    return _rust_core.coverage_values_status(values, _constraint_fields(concept))
 
 
 def _concept_status_and_evidence(
@@ -291,34 +185,25 @@ def _concept_status_and_evidence(
     concept: ReportTemplateCoverageConcept,
     validators: Mapping[str, Mapping[str, object]],
 ) -> tuple[ReportConceptValidationStatus, tuple[tuple[str, ...], ...]]:
-    evidence_paths = (tuple(concept.evidence_path),)
-    if concept.applicability_status == "not_applicable":
-        return "undetermined", evidence_paths
-    validator_states = [validators.get(name) for name in concept.validator_names]
-    if any(result is None for result in validator_states):
-        return "unknown", evidence_paths
-    if concept.finding_selector is not None:
-        selected = _selected_finding_values(
-            payload, concept.finding_selector, concept.concept_value_path
-        )
-        return (
-            _values_validation_status(
-                [(exists, value) for _, exists, value in selected], concept
-            ),
-            tuple(path for path, _, _ in selected),
-        )
-    if not _path_value(payload, concept.evidence_path)[0]:
-        return "missing", evidence_paths
-    if any(
-        result.get("ok") is False for result in validator_states if result is not None
-    ):
-        return "invalid", evidence_paths
-    return (
-        _values_validation_status(
-            [_path_value(payload, concept.concept_value_path or ())], concept
-        ),
-        evidence_paths,
+    validator_states = (
+        None if result is None else result.get("ok") is not False
+        for name in concept.validator_names
+        for result in (validators.get(name),)
     )
+    status, paths = _rust_core.coverage_concept_status(
+        payload,
+        (
+            concept.applicability_status == "not_applicable",
+            list(validator_states),
+            concept.evidence_path,
+            concept.concept_value_path or (),
+            _selector_fields(concept.finding_selector)
+            if concept.finding_selector
+            else None,
+            _constraint_fields(concept),
+        ),
+    )
+    return status, tuple(tuple(path) for path in paths)
 
 
 def build_report_concept_coverage(

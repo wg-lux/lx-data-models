@@ -33,16 +33,14 @@ def test_serialize_path_handles_values_and_none(tmp_path: Path) -> None:
 
 def test_wheel_build_includes_knowledge_base_data() -> None:
     payload = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-    wheel_packages = payload["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-    wheel_force_include = payload["tool"]["hatch"]["build"]["targets"]["wheel"][
-        "force-include"
-    ]
-    sdist_include = payload["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+    maturin = payload["tool"]["maturin"]
+    include_paths = [entry["path"] for entry in maturin["include"]]
 
-    assert wheel_packages == ["lx_dtypes"]
-    assert "demo-data" not in wheel_force_include
-    assert "/lx_dtypes" in sdist_include
-    assert "/demo-data" not in sdist_include
+    # maturin packages lx_dtypes (with its data) for both the wheel and sdist.
+    assert maturin["python-packages"] == ["lx_dtypes"]
+    assert maturin["module-name"] == "lx_dtypes._rust_core"
+    assert "lx_kb_lint.py" in include_paths
+    assert not any(path.startswith("demo-data") for path in include_paths)
 
 
 def test_release_helpers_cover_validation_and_main(
