@@ -21,7 +21,7 @@ contracts:
 - name: Python entry point
   doc: ../../../../../../lx_dtypes/models/knowledge_base/report_template/ReportedFindings.py
 tests:
-  directory: ../../../../../tests
-  command: cargo test --locked --manifest-path rust/Cargo.toml --lib reported_findings
+  directory: ../../../../../../tests/unit/lx_dtypes/models/knowledge_base/validators
+  command: uv run pytest tests/unit/lx_dtypes/models/knowledge_base/validators/test_validator_runtime_helpers.py -q
 files:
 - python.rs
