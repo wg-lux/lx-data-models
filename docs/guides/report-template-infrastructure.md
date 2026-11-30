@@ -86,8 +86,10 @@ The native crate lives under `rust/`, with modules grouped by their Python
 domain. The existing Python model imports and shared reporting contracts are
 the host integration surface. Endoreg owns its application HTTP schemas.
 
-Run the native tests with `cargo test --locked --manifest-path rust/Cargo.toml`
-and build the distribution with `uv run lx-dtypes-release build`. The build
+The native tests run in the standard `uv run pytest` lane through
+`tests/test_rust_native_core.py`, one item per Cargo test target. Run only the
+native lane with `uv run pytest -m rust`, or deselect it with `-m "not rust"`
+when no Rust toolchain is available. Build the distribution with `uv run lx-dtypes-release build`. The build
 requires a Rust toolchain and a C linker.
 
 ## Status Summary

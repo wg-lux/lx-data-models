@@ -448,19 +448,26 @@ def create_package(
     version: str,
     records: Sequence[KB_MODELS] = (),
     depends_on: Sequence[str] = (),
+    package_kind: PackageKind | None = None,
+    records_path: str = "records.yml",
 ) -> Path:
     """Create a checked package from core models, without replacing existing files.
 
     Dependencies must already exist in the enclosing module tree. Concepts and
     reporting records belong in separate packages linked through ``depends_on``.
+    ``records_path`` is a portable path relative to the package directory.
     The returned manifest can be passed directly to ``load_package`` or ``ok``.
     """
+    data_path = package_member_path(records_path)
+    if data_path.parts[0] == "config.yaml":
+        raise ValueError("Record files must use a path other than config.yaml.")
     config = KnowledgeBaseConfig.model_validate(
         {
             "name": name,
             "version": version,
             "depends_on": list(depends_on),
-            "data": {"files": ["records.yml"]},
+            "data": {"files": [data_path.as_posix()]},
+            **({"package_kind": package_kind} if package_kind is not None else {}),
         }
     )
     destination = destination.absolute()
@@ -475,7 +482,9 @@ def create_package(
             yaml.safe_dump(config.model_dump(mode="json", exclude_unset=True)),
             encoding="utf-8",
         )
-        (root / "records.yml").write_text(
+        records_file = root.joinpath(*data_path.parts)
+        records_file.parent.mkdir(parents=True, exist_ok=True)
+        records_file.write_text(
             yaml.safe_dump(
                 [_record_payload(record) for record in records],
                 allow_unicode=True,

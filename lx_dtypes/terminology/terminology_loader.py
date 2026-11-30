@@ -18,46 +18,54 @@ from lx_dtypes.terminology.terminology_service import (
 )
 
 
-def _terminology_root(path: str | Path | None = None) -> Path:
-    """Explicit argument > Django setting > per-user standalone storage.
-
-    Missing/None means use the default. Invalid explicit values remain errors.
-    This function resolves a location; it does not create or hydrate it.
-    """
-    configured: object = path
-
+def _host_setting(name: str) -> object:
     # Honour a selected but not-yet-evaluated Django settings module too.
     # A standalone Python caller need not configure Django just for this path.
-    if configured is None and (
-        settings.configured or os.environ.get("DJANGO_SETTINGS_MODULE")
-    ):
-        configured = getattr(settings, "TERMINOLOGY_ROOT", None)
+    if settings.configured or os.environ.get("DJANGO_SETTINGS_MODULE"):
+        return getattr(settings, name, None)
+    return None
 
+
+def _absolute_path(configured: object, setting: str) -> Path:
+    if not isinstance(configured, (str, Path)) or not str(configured).strip():
+        raise ImproperlyConfigured(
+            f"{setting} must be an absolute path or None; got {configured!r}"
+        )
+    path = Path(configured)
+    if not path.is_absolute():
+        raise ImproperlyConfigured(
+            f"{setting} must be an absolute path; got {configured!r}"
+        )
+    return path.resolve()
+
+
+def _terminology_root(path: str | Path | None = None) -> Path:
+    """Resolve a terminology directory without creating it."""
+    configured: object = path if path is not None else _host_setting("TERMINOLOGY_ROOT")
     if configured is None:
         configured = (
             user_data_path("lx-dtypes", appauthor=False, ensure_exists=False)
             / "terminology"
         )
+    return _absolute_path(configured, "TERMINOLOGY_ROOT")
 
-    if not isinstance(configured, (str, Path)) or not str(configured).strip():
-        raise ImproperlyConfigured(
-            f"TERMINOLOGY_ROOT must be an absolute path or None; got {configured!r}"
-        )
 
-    root = Path(configured)
-    if not root.is_absolute():
-        raise ImproperlyConfigured(
-            f"TERMINOLOGY_ROOT must be an absolute path; got {configured!r}"
-        )
-
-    return root.resolve()
+def _registry_path(root: str | Path | None = None) -> Path:
+    if root is not None:
+        return _terminology_root(root) / "registry.json"
+    configured = _host_setting("LX_DTYPES_KB_REGISTRY")
+    if configured is not None:
+        return _absolute_path(configured, "LX_DTYPES_KB_REGISTRY")
+    if (host_root := _host_setting("TERMINOLOGY_ROOT")) is not None:
+        return _absolute_path(host_root, "TERMINOLOGY_ROOT") / "registry.json"
+    if configured := os.environ.get("LX_DTYPES_KB_REGISTRY", "").strip():
+        return _absolute_path(configured, "LX_DTYPES_KB_REGISTRY")
+    return _terminology_root() / "registry.json"
 
 
 def hydrate_shipped_terminology(path: str | Path | None = None) -> Path:
     """Seed the configured registry from lx_dtypes/data, preserving existing edits."""
-    service = TerminologyService(
-        registry_path=_terminology_root(path) / "registry.json",
-    )
+    service = TerminologyService(registry_path=_registry_path(path))
     service.provision()
     return service.registry_path
 
@@ -69,9 +77,7 @@ def get_terminology_service() -> TerminologyService:
     Safe to call while registering routes. Run hydrate_shipped_terminology()
     explicitly during deployment or in a test fixture that needs editable data.
     """
-    return TerminologyService(
-        registry_path=_terminology_root() / "registry.json",
-    )
+    return TerminologyService(registry_path=_registry_path())
 
 
 def active_kb_identity(*, service: TerminologyService | None = None) -> tuple[str, str]:

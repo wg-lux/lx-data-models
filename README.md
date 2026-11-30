@@ -38,6 +38,19 @@ python -m pip install lx-dtypes
 
 ## Quick start
 
+Create a local package of definitions from a working example:
+
+```sh
+lx-dtypes-package init my_terminology
+# Edit my_terminology/data/records.yml in a text editor.
+lx-dtypes-package check my_terminology
+```
+
+Use `init my_study --kind study` for a study preset with an example centre.
+The command creates the manifest and assigns the initial version. See the
+[first-package guide](docs/guides/dtypes-package-structure.md#start-here-your-first-study-package)
+for editing and registration.
+
 Validate a study setup without raising for invalid input:
 
 ```python

@@ -74,7 +74,7 @@ def verify(wheel_path: Path, previous_path: Path | None) -> None:
                 assert SpecifierSet(metadata["Requires-Python"]) == SpecifierSet(
                     previous_metadata["Requires-Python"]
                 )
-                assert scripts(wheel) == scripts(previous)
+                assert scripts(previous).items() <= scripts(wheel).items()
                 assert dist_info(wheel, "licenses/LICENSE") == dist_info(
                     previous, "licenses/LICENSE"
                 )

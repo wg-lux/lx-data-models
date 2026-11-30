@@ -28,6 +28,6 @@ contracts:
   doc: ../lx_dtypes/_rust_core.pyi
 tests:
   directory: tests
-  command: cargo test --locked --manifest-path rust/Cargo.toml
+  command: uv run pytest -m rust -q
 files:
 - Cargo.lock

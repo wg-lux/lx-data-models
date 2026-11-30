@@ -30,9 +30,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Test native code
-        run: cargo test --locked --manifest-path rust/Cargo.toml
-
       - name: Install dependencies
         run: |
           python -m venv .venv
@@ -46,7 +43,7 @@ jobs:
       - name: Check types
         run: pyright
 
-      - name: Run tests
+      - name: Run Python and native Rust tests
         run: pytest tests -q --cov=lx_dtypes --junitxml=junit.xml
 
       - name: Build and verify distribution
@@ -65,7 +62,7 @@ jobs:
           from lx_dtypes import _rust_core
           assert Path(_rust_core.__file__).is_relative_to(sys.argv[1])
           PY
-          python -m pytest tests -q -o addopts='' --import-mode=importlib -n 4 --dist=loadscope \
+          python -m pytest tests -q -o addopts='' --import-mode=importlib -n 4 --dist=loadscope -m 'not rust' \
             -k 'not test_retained_release_bundle_is_immutable and not test_repository_release_files_agree'
 
       - name: Upload coverage reports to Codecov

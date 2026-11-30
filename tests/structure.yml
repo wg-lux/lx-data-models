@@ -11,6 +11,9 @@ boundaries:
 - Use temporary directories for generated artifacts
 - Do not expose fixtures as public package dependencies or include patient data
 entrypoints:
+- name: Native Rust test lane
+  file: test_rust_native_core.py
+  purpose: Run every Cargo test target under rust/ as pytest items marked rust
 - name: Development environment contract
   file: test_devenv_environment.py
   purpose: Guard non-mutating shell entry, explicit frozen sync and retained editor KB helpers

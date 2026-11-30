@@ -39,6 +39,9 @@ entrypoints:
   file: packages.py
   purpose: Create, build, import, export, load, and validate packages through the core KB and ledger contracts;
     write and verify lx-package.json, audit package-kind dependencies and install verified channel bytes
+- name: Package starter CLI
+  file: scripts/package.py
+  purpose: Create synthetic terminology or study starters, check package folders, and export uploadable ZIPs
 - name: Legacy package kind migration
   file: package_kinds.py
   purpose: Shared record-based infer_legacy_package_kind rule over a package's own and composed modules

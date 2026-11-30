@@ -97,6 +97,7 @@ docs = [
 [project.scripts]
 ok = "lx_dtypes.scripts.lint_kb_yaml:main"
 lx-dtypes-kb-registry = "lx_dtypes.scripts.kb_registry:main"
+lx-dtypes-package = "lx_dtypes.scripts.package:main"
 lx-dtypes-prototype-kb-smoke = "lx_dtypes.scripts.prototype_kb_smoke:main"
 lx-dtypes-release = "lx_dtypes.scripts.release:main"
 lx-dtypes-verify-packaged-templates = "lx_dtypes.scripts.verify_packaged_report_templates:main"
@@ -162,6 +163,7 @@ addopts = """
 """
 markers = [
   "localfiles: depends on files present only on dev machines",
+  "rust: runs the native Cargo test suite under rust/ (requires cargo)",
 ]
 testpaths = ["tests"]
 

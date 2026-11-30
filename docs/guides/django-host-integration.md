@@ -44,10 +44,14 @@ The host project must configure:
 - `LX_DTYPES_KB_REGISTRY`
   Path to the versioned registry containing an explicit active module and
   version. Findings, classifications, templates, and validation all resolve
-  through this identity.
-- `LX_DTYPES_TERMINOLOGY_IMPORT_ROOT` (optional)
-  Base path for uploaded KB ZIP extraction.
-  Defaults to `<registry parent>/terminology-packages`.
+  through this registry. Django uses this setting first, then
+  `TERMINOLOGY_ROOT/registry.json` if configured, then the environment
+  variable.
+
+The deployment account needs write access to the registry directory for uploads
+and channel installs. Both store validated package files under
+`terminology-packages/` alongside the registry. In the lx-annotate NixOS
+deployment, the registry lives at `<encrypted data directory>/terminology/registry.json`.
 
 Before starting Django, run the strict package-owned bootstrap boundary:
 
@@ -72,10 +76,12 @@ Example:
 
 ```python
 # settings.py
-LX_DTYPES_HOST_MODELS_MODULE = "endoreg_db.models"
+LX_DTYPES_HOST_MODELS_MODULE = "endoreg_db.integrations.lx_dtypes_host_models"
 LX_DTYPES_KB_REGISTRY = "/var/lib/host/terminology/registry.json"
-LX_DTYPES_TERMINOLOGY_IMPORT_ROOT = "/var/lib/host/terminology/terminology-packages"
 ```
+
+Use the same `LX_DTYPES_KB_REGISTRY` environment variable for the bootstrap and
+[channel install](package-kinds.md#configure-and-install-from-a-channel) commands.
 
 ## Report-template discovery
 

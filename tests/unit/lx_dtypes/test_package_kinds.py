@@ -11,6 +11,7 @@ from zipfile import ZipFile
 import pytest
 import yaml
 from pydantic import ValidationError
+from pytest_django.fixtures import SettingsWrapper
 
 from lx_dtypes import package_channels
 from lx_dtypes.knowledge_bases import (
@@ -377,8 +378,13 @@ def _channel_index(payload: bytes, *, channel: str = "gs-02") -> bytes:
 
 
 def test_registry_cli_installs_configured_channel_and_loads_offline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    settings: SettingsWrapper,
 ) -> None:
+    from lx_dtypes.terminology.terminology_loader import get_terminology_service
+
     payload = package_archive_bytes(_terms(tmp_path / "source"))
     mirror = tmp_path / "channel"
     artifact = mirror / _channel_entry(payload).path
@@ -392,7 +398,9 @@ def test_registry_cli_installs_configured_channel_and_loads_offline(
             {"channels": {"gs-02": {"kind": "filesystem", "directory": str(mirror)}}}
         )
     )
-    registry = tmp_path / "registry.json"
+    registry = tmp_path / "data" / "terminology" / "registry.json"
+    settings.LX_DTYPES_KB_REGISTRY = registry
+    settings.TERMINOLOGY_ROOT = tmp_path / "legacy"
     monkeypatch.setenv("LX_DTYPES_KB_REGISTRY", str(registry))
     argv = [
         "install-channel",
@@ -419,9 +427,20 @@ def test_registry_cli_installs_configured_channel_and_loads_offline(
     assert registry.read_bytes() == before
     artifact.unlink()
     index.unlink()
-    service = TerminologyService(registry_path=registry)
-    assert service.load("terms", "1.0.0").config.name == "terms"
-    assert service.active_identity() is None
+    get_terminology_service.cache_clear()
+    try:
+        service = get_terminology_service()
+        assert service.registry_path == registry
+        (source,) = service.source_paths("terms", "1.0.0")
+        assert source.is_relative_to(registry.parent / "terminology-packages")
+        assert service.load("terms", "1.0.0").config.name == "terms"
+        assert service.active_identity() is None
+        settings.LX_DTYPES_KB_REGISTRY = None
+        settings.TERMINOLOGY_ROOT = None
+        get_terminology_service.cache_clear()
+        assert get_terminology_service().registry_path == registry
+    finally:
+        get_terminology_service.cache_clear()
 
 
 def test_https_channel_uses_verified_tls_and_rejects_redirects(

@@ -1,4 +1,4 @@
-"""Parity of the Rust YAML composer (``lx_dtypes._yaml``) with PyYAML.
+"""Parity of the Rust YAML composer with PyYAML.
 
 ``lx_dtypes.utils.parser`` uses the native composer and falls back to PyYAML
 when it declines a document. A native result must therefore always equal the
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from lx_dtypes import _yaml
+from lx_dtypes import _rust_core
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.utils.parser import (
     _load_yaml_items_with_locations,
@@ -47,7 +47,7 @@ def _shape(value: object, seen: dict[int, int]) -> Shape:
 
 def _assert_native_matches_pyyaml(text: str) -> bool:
     """Return whether the composer handled ``text``; fail on any divergence."""
-    native = _yaml.parse_document(text)
+    native = _rust_core.yaml_parse_document(text)
     if native is None:
         return False
     expected = _parse_yaml_document_pyyaml(text)
@@ -105,7 +105,7 @@ def test_native_documents_match_pyyaml(text: str) -> None:
 
 @pytest.mark.parametrize("text", PYYAML_DOCUMENTS)
 def test_unsupported_documents_use_pyyaml(text: str) -> None:
-    assert _yaml.parse_document(text) is None
+    assert _rust_core.yaml_parse_document(text) is None
     try:
         expected: object = _parse_yaml_document_pyyaml(text)
     except Exception as exc:  # noqa: BLE001 - the same error must surface
@@ -120,7 +120,7 @@ def test_unsupported_documents_use_pyyaml(text: str) -> None:
 
 
 def test_alias_objects_are_shared() -> None:
-    parsed = _yaml.parse_document("- &a {k: [1]}\n- *a\n")
+    parsed = _rust_core.yaml_parse_document("- &a {k: [1]}\n- *a\n")
     assert parsed is not None
     items = parsed[0]
     assert isinstance(items, list)

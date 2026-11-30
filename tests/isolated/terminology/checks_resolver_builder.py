@@ -27,6 +27,7 @@ def test_invalid_roots_are_rejected(monkeypatch, value):
 
 def test_unset_root_uses_default_without_creating_storage(monkeypatch, tmp_path):
     root = tmp_path / "user-data"
+    monkeypatch.delenv("LX_DTYPES_KB_REGISTRY", raising=False)
     monkeypatch.setattr(settings, "TERMINOLOGY_ROOT", None)
     monkeypatch.setattr(central, "user_data_path", lambda *args, **kwargs: root)
     central.get_terminology_service.cache_clear()

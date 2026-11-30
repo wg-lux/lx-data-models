@@ -38,6 +38,7 @@ from lx_dtypes.packages import (
     validate_package,
 )
 from lx_dtypes.scripts import lint_kb_yaml
+from lx_dtypes.scripts.package import main as package_cli
 from lx_dtypes.stats import evaluate_study_dataset
 from lx_dtypes.terminology.terminology_service import TerminologyService
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
@@ -247,6 +248,51 @@ def test_create_load_validate_and_cli_share_contracts(
     assert "source_file:" not in result.files[0].read_text()
     monkeypatch.setattr("sys.argv", ["ok", "--config", str(package)])
     assert lint_kb_yaml.main() == 0
+
+
+@pytest.mark.parametrize("kind", ["terminology", "study"])
+def test_package_cli_starter_is_editable_and_valid(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "My example"
+    options = ["--kind", kind] if kind == "study" else []
+    assert package_cli(["init", str(folder), *options]) == 0
+    kb = load_package(folder / "config.yaml")
+    assert kb.config.name == "my_example"
+    assert kb.config.version == "1.0.0"
+    assert kb.config.package_kind == kind
+
+    records = folder / "data" / "records.yml"
+    records.write_text(records.read_text().replace("example_", "demo_"))
+    assert package_cli(["check", str(folder)]) == 0
+    archive = tmp_path / "example.zip"
+    assert package_cli(["export", str(folder), str(archive)]) == 0
+    service = TerminologyService(tmp_path / "runtime" / "terminology" / "registry.json")
+    with archive.open("rb") as upload:
+        imported = service.import_zip(upload).imported
+    assert imported.module_name == "my_example"
+    (installed,) = service.source_paths("my_example", "1.0.0")
+    assert installed.is_relative_to(service.import_root)
+    assert (installed / "my_example" / "data" / "records.yml").read_bytes() == (
+        records.read_bytes()
+    )
+    monkeypatch.chdir(folder)
+    assert package_cli(["check"]) == 0
+
+
+def test_package_cli_reports_invalid_edits_and_preserves_existing_folders(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "definitions"
+    assert package_cli(["init", str(folder)]) == 0
+    records = folder / "data" / "records.yml"
+    records.write_text("- model: unknown_record\n  name: draft\n")
+
+    assert package_cli(["check", str(folder / "config.yaml")]) == 1
+    assert "records.yml:1:" in capsys.readouterr().err
+    assert package_cli(["init", str(folder)]) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert records.read_text() == "- model: unknown_record\n  name: draft\n"
 
 
 @pytest.mark.parametrize(
