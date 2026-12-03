@@ -33,8 +33,9 @@ are entered in the host application's ledger.
    then run the same command again.
 
 Run `lx-dtypes-package init my_terminology` for a terminology example with an
-examination instead. You can generate and check both examples locally with
-just the installed package.
+examination instead, or `lx-dtypes-package init my_staff --kind application_data`
+for an application-data example with a center employee list. You can generate
+and check these examples locally with just the installed package.
 
 A study package is a versioned folder of YAML definitions. It describes what
 your registry study records and which terminology or validation rules apply.
@@ -427,6 +428,14 @@ Use real YAML lists and integers, not comma-separated strings or quoted label-se
 versions. Names must be nonempty and at most 255 characters. Duplicate natural
 identities are invalid; two label sets may share a name if their versions differ.
 Do not populate `centers[].examiners`; use the optional employee record below.
+
+The preset's `study_metadata` names the terminology it uses by exact
+`module` and `version` in `terminology_requirements`. The package check resolves
+these names against the loaded package: each required package must be in
+`depends_on` at that version, and every examination, finding, classification and
+choice named by inclusion criteria, analysis definitions and text-extraction
+rules must be defined in that package or its dependencies. Otherwise the check
+reports `study_reference_unresolved`. See [package kinds](package-kinds.md#what-each-kind-supports).
 
 To ship annotation display defaults, put `label_presentation` inside the
 preset's `study_metadata`. Its ordered `labels` preserve canonical `name`

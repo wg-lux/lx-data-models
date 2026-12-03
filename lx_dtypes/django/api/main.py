@@ -1,23 +1,21 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from functools import lru_cache
 from importlib import import_module
 from typing import (
-    TYPE_CHECKING,
     Any,
     Literal,
     NoReturn,
     Protocol,
     TypedDict,
-    TypeVar,
     cast,
     runtime_checkable,
 )
 
 from django.conf import settings
-from ninja.errors import HttpError  # type: ignore[import-untyped]
+from ninja import NinjaAPI
+from ninja.errors import HttpError
 
 from lx_dtypes.django.api.examinations_routes import register_examinations_routes
 from lx_dtypes.django.api.findings_routes import (
@@ -55,7 +53,6 @@ from lx_dtypes.terminology.terminology_loader import (
 )
 from lx_dtypes.terminology.terminology_service import TerminologyError
 
-F = TypeVar("F", bound=Callable[..., Any])
 ReportLanguageCode = LanguageCode
 
 
@@ -69,35 +66,9 @@ class ReportLanguagesResponse(TypedDict):
     languages: list[ReportLanguageOption]
 
 
-class _RouteDecorator(Protocol):
-    def __call__(self, func: F, /) -> F: ...
-
-
-class _TypedApi(Protocol):
-    @property
-    def urls(self) -> Any: ...
-
-    def get(self, path: str, /) -> _RouteDecorator: ...
-
-    def post(self, path: str, /, *, response: object = ...) -> _RouteDecorator: ...
-
-    def patch(self, path: str, /) -> _RouteDecorator: ...
-
-    def delete(self, path: str, /) -> _RouteDecorator: ...
-
-    def exception_handler(self, exc_class: type[Exception], /) -> _RouteDecorator: ...
-
-    def create_response(self, request: Any, data: Any, *, status: int) -> Any: ...
-
-
-if TYPE_CHECKING:
-    from ninja import NinjaAPI
-
-    api = cast(_TypedApi, object())
-else:
-    from ninja import NinjaAPI
-
-    api = cast(_TypedApi, NinjaAPI(urls_namespace="lx_dtypes_base_api"))
+# django-ninja ships py.typed; route modules accept the structural protocols in
+# route_registry, which Pyright checks against this real NinjaAPI at registration.
+api = NinjaAPI(urls_namespace="lx_dtypes_base_api")
 
 
 @api.get("/reporting/languages")
@@ -580,7 +551,7 @@ register_examinations_routes(
 )
 
 register_terminology_routes(
-    cast(NinjaAPI, api),
+    api,
     service=get_terminology_service(),
     clear_kb_caches=lambda: _clear_kb_caches(),
     authenticate_request_user=(

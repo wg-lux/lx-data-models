@@ -6,8 +6,6 @@ from typing import (
     TYPE_CHECKING,
     Any,
     NoReturn,
-    Protocol,
-    TypeVar,
     cast,
 )
 from uuid import UUID
@@ -18,7 +16,9 @@ from django.db.models import QuerySet
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
+from lx_dtypes.django.api.route_registry import ReadWriteRoutes
 from lx_dtypes.models.contracts.dtypes_record_persistence import (
+    DtypesRecordIndicationClassificationDescriptorPayload,
     DtypesRecordPersistencePayload,
 )
 from lx_dtypes.models.contracts.patient_finding_classification_runtime import (
@@ -32,27 +32,12 @@ from lx_dtypes.terminology.terminology_loader import (
 
 from .request_types import BaseRequest
 
-F = TypeVar("F", bound=Callable[..., Any])
 _HOST_NUMERIC_DESCRIPTOR_TAG = "source:host_numeric_descriptor"
 
 if TYPE_CHECKING:
     Schema = BaseModel
 else:
     from ninja import Schema
-
-
-class _RouteDecorator(Protocol):
-    def __call__(self, func: F, /) -> F: ...
-
-
-class _TypedApi(Protocol):
-    def get(self, path: str, /) -> _RouteDecorator: ...
-
-    def post(self, path: str, /) -> _RouteDecorator: ...
-
-    def patch(self, path: str, /) -> _RouteDecorator: ...
-
-    def delete(self, path: str, /) -> _RouteDecorator: ...
 
 
 class PatientFindingClassificationInput(Schema):
@@ -304,15 +289,15 @@ def _active_patient_findings_queryset(
     )
 
 
-def _stored_descriptor_payloads(
+def _validated_ledger_evidence(
     records: list[object],
     *,
     patient: str,
     examination: str,
     module: str,
     version: str | None,
-) -> dict[tuple[str, str, str, str], list[dict[str, object]]]:
-    result: dict[tuple[str, str, str, str], list[dict[str, object]]] = {}
+) -> list[DtypesRecordPersistencePayload]:
+    evidence: list[DtypesRecordPersistencePayload] = []
     for record in records:
         if record is None or record == {}:
             continue
@@ -328,6 +313,15 @@ def _stored_descriptor_payloads(
             raise ValueError(
                 "Stored descriptor ledger identity does not match the host examination"
             )
+        evidence.append(parsed)
+    return evidence
+
+
+def _stored_descriptor_payloads(
+    evidence: list[DtypesRecordPersistencePayload],
+) -> dict[tuple[str, str, str, str], list[dict[str, object]]]:
+    result: dict[tuple[str, str, str, str], list[dict[str, object]]] = {}
+    for parsed in evidence:
         seen: set[tuple[str, str, str, str]] = set()
         for finding in parsed.patient_findings:
             for group in finding.patient_finding_classifications:
@@ -368,6 +362,44 @@ def _stored_descriptor_payloads(
     return result
 
 
+type IndicationDescriptors = dict[
+    tuple[str, str, str],
+    dict[str, DtypesRecordIndicationClassificationDescriptorPayload],
+]
+
+
+def _stored_indication_descriptors(
+    evidence: list[DtypesRecordPersistencePayload],
+) -> IndicationDescriptors:
+    indexed: IndicationDescriptors = {}
+    for record in evidence:
+        for indication in record.patient_indications:
+            for selection in indication.patient_indication_classifications:
+                selectors = indexed.setdefault(
+                    (
+                        indication.indication,
+                        selection.classification,
+                        selection.classification_choice,
+                    ),
+                    {},
+                )
+                for (
+                    descriptor
+                ) in selection.patient_indication_classification_descriptors:
+                    name = descriptor.classification_choice_descriptor
+                    prior = selectors.get(name)
+                    if prior is not None and (
+                        type(prior.descriptor_value)
+                        is not type(descriptor.descriptor_value)
+                        or prior.descriptor_value != descriptor.descriptor_value
+                    ):
+                        raise ValueError(
+                            "Conflicting indication descriptor observations"
+                        )
+                    selectors[name] = descriptor
+    return indexed
+
+
 def _name_of(item: object) -> str:
     return str(getattr(item, "name", "") or "").strip()
 
@@ -405,6 +437,7 @@ def _host_patient_indications_payload(
     *,
     patient_examination_id: object,
     examination_name: str,
+    descriptors: IndicationDescriptors,
 ) -> list[dict[str, object]]:
     """Project host ``indications`` rows (indication plus optional choice).
 
@@ -439,12 +472,23 @@ def _host_patient_indications_payload(
                     f"'{indication_name}' has a classification choice that does not "
                     "resolve to exactly one classification."
                 )
+            choice_ref = f"{indication_ref}_choice"
+            observations = descriptors.get(
+                (indication_name, classification_name, choice_name), {}
+            )
             classifications.append(
                 {
-                    "uuid": f"{indication_ref}_choice",
+                    "uuid": choice_ref,
                     "classification": classification_name,
                     "classification_choice": choice_name,
                     "patient_indication": indication_ref,
+                    "patient_indication_classification_descriptors": [
+                        {
+                            **descriptor.model_dump(mode="json"),
+                            "patient_indication_classification": choice_ref,
+                        }
+                        for descriptor in observations.values()
+                    ],
                 }
             )
         payload.append(
@@ -494,13 +538,14 @@ def build_p_examination_payload_from_host_ledger(
         getattr(patient_examination, "knowledge_base_version", "") or ""
     ).strip()
 
-    stored_descriptors = _stored_descriptor_payloads(
+    evidence = _validated_ledger_evidence(
         [getattr(patient_examination, "dtypes_record", None), descriptor_source],
         patient=patient_token,
         examination=examination_name,
         module=module_from_ledger or route_module_name,
         version=version_from_ledger or None,
     )
+    stored_descriptors = _stored_descriptor_payloads(evidence)
 
     queryset_provider = (
         active_patient_findings_queryset
@@ -657,11 +702,15 @@ def build_p_examination_payload_from_host_ledger(
             }
         )
 
+    examiners = _as_str_list_from_relation(
+        getattr(patient_examination, "examiners", None)
+    )
+    for record in evidence:
+        if record.examiners:
+            examiners.extend(_as_str_list_from_relation(record.examiners))
     payload = {
         "patient": patient_token,
-        "examiners": _as_str_list_from_relation(
-            getattr(patient_examination, "examiners", None)
-        ),
+        "examiners": list(dict.fromkeys(examiners)),
         "examination": examination_name,
         "knowledge_base_module": module_from_ledger or route_module_name,
         "knowledge_base_version": version_from_ledger or None,
@@ -670,6 +719,7 @@ def build_p_examination_payload_from_host_ledger(
             patient_examination,
             patient_examination_id=patient_examination_id,
             examination_name=examination_name,
+            descriptors=_stored_indication_descriptors(evidence),
         ),
     }
     return PExamination.model_validate(payload)
@@ -795,13 +845,14 @@ def _serialize_patient_finding(item: Any) -> dict[str, Any]:
 
 def _serialize_reporting_findings(examination: Any, rows: Any) -> list[dict[str, Any]]:
     """Include occurrence-keyed study observations and active intervention details."""
-    descriptors = _stored_descriptor_payloads(
+    evidence = _validated_ledger_evidence(
         [examination.dtypes_record],
         patient=str(examination.patient_id),
         examination=examination.examination_safe.name,
         module=examination.knowledge_base_module,
         version=examination.knowledge_base_version or None,
     )
+    descriptors = _stored_descriptor_payloads(evidence)
     result = []
     for row in rows:
         item = _serialize_patient_finding(row)
@@ -1013,7 +1064,7 @@ def _get_or_create_active_patient_finding_classification(
 
 
 def register_findings_routes(
-    api: _TypedApi,
+    api: ReadWriteRoutes,
     *,
     orm_models: Callable[[], dict[str, Any]],
     api_error: Callable[[int, str, str], NoReturn],

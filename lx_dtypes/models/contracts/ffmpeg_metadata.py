@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from pydantic import Field
 
 from lx_dtypes.models.model import FrozenContractModel, StrictContractModel
@@ -58,12 +56,6 @@ class FfmpegProbeDataPayload(StrictContractModel):
     @property
     def video_streams(self) -> list[FfmpegProbeStreamPayload]:
         return [stream for stream in self.streams if stream.codec_type == "video"]
-
-
-def ensure_sequence_of_probe_payloads(
-    streams: Sequence[FfmpegProbeStreamPayload],
-) -> list[FfmpegProbeStreamPayload]:
-    return list(streams)
 
 
 __all__ = [

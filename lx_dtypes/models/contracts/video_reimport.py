@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, TypedDict, cast
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from lx_dtypes.models.model import DtypesModel
+from lx_dtypes.models.model import DtypesModel, FrozenContractModel
 
 from .json_types import JsonObject as BaseJsonObject
 from .json_types import JsonValue as BaseJsonValue
@@ -70,6 +70,13 @@ class VideoReimportRequestPayload(DtypesModel):
     n_test_frames: int | None = Field(default=None, ge=1)
     delete_frames_after: bool | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def reject_recovery_history_in_request(cls, value: object) -> object:
+        if isinstance(value, Mapping) and "recovery" in value:
+            raise ValueError("Recovery history is assigned by the server")
+        return value
+
     @field_validator(
         "refresh_predictions",
         "test_run",
@@ -106,6 +113,13 @@ class VideoReimportRequestPayload(DtypesModel):
         )
 
 
+class VideoRecoveryReimportPayload(FrozenContractModel):
+    """Server-owned coordinates for reprocessing with a recovery receipt."""
+
+    previous_sensitive_meta_id: int | None = Field(default=None, ge=1)
+    hub_reimport_notice: bool = False
+
+
 class VideoReimportHistoryConfig(DtypesModel):
     """Persisted processing-history config for a video re-import job."""
 
@@ -113,6 +127,7 @@ class VideoReimportHistoryConfig(DtypesModel):
     queue: str = Field(min_length=1)
     refresh_predictions: bool = True
     prediction_payload: JsonObject = Field(default_factory=_empty_json_object)
+    recovery: VideoRecoveryReimportPayload | None = None
 
 
 class VideoReimportDispatchResult(DtypesModel):
@@ -252,6 +267,7 @@ __all__ = [
     "VIDEO_REIMPORT_OPERATION",
     "JsonObject",
     "JsonValue",
+    "VideoRecoveryReimportPayload",
     "VideoReimportApiResponseData",
     "VideoReimportApiResponsePayload",
     "VideoReimportApiStatus",

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import Any, NoReturn, Protocol
+from typing import Any, NoReturn
 
+from lx_dtypes.django.api.route_registry import ReadRoutes
 from lx_dtypes.models.contracts.terminology_catalog import (
     IndicationCatalogDTO,
     LocalizedCatalogItem,
@@ -11,14 +12,6 @@ from lx_dtypes.terminology.terminology_loader import load_module_kb
 
 from . import findings_routes
 from .request_types import BaseRequest
-
-
-class _RouteDecorator(Protocol):
-    def __call__(self, func: Callable[..., Any], /) -> Callable[..., Any]: ...
-
-
-class _TypedApi(Protocol):
-    def get(self, path: str, /) -> _RouteDecorator: ...
 
 
 def _relation_items(relation: Any | None) -> list[Any]:
@@ -146,7 +139,7 @@ def _serialize_examination_node_for_indication_tree(
 
 
 def register_indications_routes(
-    api: _TypedApi,
+    api: ReadRoutes,
     *,
     orm_models: Callable[[], dict[str, Any]],
     api_error: Callable[[int, str, str], NoReturn],

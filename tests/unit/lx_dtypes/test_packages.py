@@ -250,12 +250,12 @@ def test_create_load_validate_and_cli_share_contracts(
     assert lint_kb_yaml.main() == 0
 
 
-@pytest.mark.parametrize("kind", ["terminology", "study"])
+@pytest.mark.parametrize("kind", ["terminology", "study", "application_data"])
 def test_package_cli_starter_is_editable_and_valid(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folder = tmp_path / "My example"
-    options = ["--kind", kind] if kind == "study" else []
+    options = ["--kind", kind] if kind != "terminology" else []
     assert package_cli(["init", str(folder), *options]) == 0
     kb = load_package(folder / "config.yaml")
     assert kb.config.name == "my_example"

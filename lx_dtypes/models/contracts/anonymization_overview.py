@@ -98,6 +98,17 @@ class OverviewUploadJobData(TypedDict, total=False):
     content_hash: str
 
 
+class OverviewRecoveryNoticeData(TypedDict):
+    kind: Literal["hub_reimport"]
+
+
+class OverviewRecoveryNoticePayload(FrozenContractModel):
+    kind: Literal["hub_reimport"]
+
+    def to_data(self) -> OverviewRecoveryNoticeData:
+        return OverviewRecoveryNoticeData(kind=self.kind)
+
+
 class OverviewHlsMaterializationData(TypedDict):
     artifact_kind: HlsArtifactKind
     status: HlsMaterializationStatus
@@ -329,6 +340,8 @@ __all__ = [
     "ImportMonitoringAction",
     "OverviewHlsMaterializationData",
     "OverviewHlsMaterializationPayload",
+    "OverviewRecoveryNoticeData",
+    "OverviewRecoveryNoticePayload",
     "OverviewUploadJobData",
     "OverviewUploadJobMonitoringData",
     "OverviewUploadJobMonitoringPayload",

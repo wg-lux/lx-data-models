@@ -357,3 +357,81 @@ def test_omitting_package_kind_never_bypasses_the_boundary(
 def test_undeclared_single_kind_package_passes(tmp_path: Path) -> None:
     config = module(tmp_path, "undeclared", [PROFESSION_CATALOG], kind=None)
     assert "package_kind_content_violation" not in codes(config)
+
+
+def study_preset(
+    *,
+    module_name: str = "terms",
+    version: str = "1.0.0",
+    concept: tuple[str, str] = ("examination", "exam"),
+) -> dict[str, object]:
+    kind, name = concept
+    return {
+        "model": "study_preset",
+        "name": "synthetic_study",
+        "study_metadata": {
+            "terminology_requirements": [{"module": module_name, "version": version}],
+            "inclusion_criteria": [
+                {
+                    "name": "synthetic_cohort",
+                    "concepts": [{"kind": kind, "name": name}],
+                }
+            ],
+        },
+    }
+
+
+def test_study_references_resolve_through_declared_terminology(
+    tmp_path: Path,
+) -> None:
+    module(tmp_path, "terms", TERMS, kind="terminology")
+    config = module(
+        tmp_path,
+        "study",
+        [study_preset(concept=("finding", "lesion"))],
+        kind="study",
+        depends_on=("terms",),
+    )
+    assert codes(config) == set()
+
+
+@pytest.mark.parametrize(
+    "preset,depends_on",
+    [
+        (study_preset(), ()),
+        (study_preset(version="2.0.0"), ("terms",)),
+        (study_preset(concept=("examination", "missing_exam")), ("terms",)),
+        (study_preset(concept=("finding", "exam")), ("terms",)),
+    ],
+    ids=["not-a-dependency", "wrong-version", "unknown-concept", "wrong-concept-kind"],
+)
+def test_study_references_must_resolve_in_the_required_package(
+    tmp_path: Path, preset: dict[str, object], depends_on: tuple[str, ...]
+) -> None:
+    module(tmp_path, "terms", TERMS, kind="terminology")
+    config = module(tmp_path, "study", [preset], kind="study", depends_on=depends_on)
+    issues = [
+        issue
+        for issue in check_kb_package(config, package_kinds={}).issues
+        if issue.code == "study_reference_unresolved"
+    ]
+    assert len(issues) == 1
+    assert "synthetic_study" in issues[0].message
+
+
+def test_study_requirements_name_concept_packages_only(tmp_path: Path) -> None:
+    module(tmp_path, "staff", [PROFESSION_CATALOG], kind="application_data")
+    config = module(
+        tmp_path,
+        "study",
+        [study_preset(module_name="staff", concept=("examination", "exam"))],
+        kind="study",
+        depends_on=("staff",),
+    )
+    messages = [
+        issue.message
+        for issue in check_kb_package(config, package_kinds={}).issues
+        if issue.code == "study_reference_unresolved"
+    ]
+    assert any("package_kind is application_data" in message for message in messages)
+    assert any("'exam'" in message for message in messages)

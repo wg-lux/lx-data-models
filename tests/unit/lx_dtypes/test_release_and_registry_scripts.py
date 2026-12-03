@@ -20,6 +20,7 @@ from lx_dtypes.scripts.release import (
     verify_knowledge_base_artifacts,
     verify_migration_artifacts,
     verify_storage_artifacts,
+    verify_wheel_platform_tags,
     version_mismatches,
     write_project_version,
 )
@@ -446,3 +447,22 @@ def test_check_version_reports_drift(
 
 def test_repository_release_files_agree() -> None:
     assert version_mismatches() == []
+
+
+@pytest.mark.parametrize(
+    "wheel_name",
+    [
+        "lx_dtypes-0.8.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+        "lx_dtypes-0.8.1-cp312-cp312-musllinux_1_2_x86_64.whl",
+        "lx_dtypes-0.8.1-py3-none-any.whl",
+    ],
+)
+def test_wheel_platform_check_accepts_pypi_tags(wheel_name: str) -> None:
+    verify_wheel_platform_tags([Path(wheel_name), Path("lx_dtypes-0.8.1.tar.gz")])
+
+
+def test_wheel_platform_check_rejects_host_linux_tag() -> None:
+    with pytest.raises(SystemExit, match="linux_x86_64"):
+        verify_wheel_platform_tags(
+            [Path("lx_dtypes-0.8.0-cp312-cp312-linux_x86_64.whl")]
+        )

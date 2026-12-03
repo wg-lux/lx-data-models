@@ -10,18 +10,30 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from lx_dtypes.models.contracts.package_kind import PackageKind
+from lx_dtypes.models.knowledge_base import KB_MODELS
+from lx_dtypes.models.knowledge_base.center.center_employee_list import (
+    CenterEmployeeList,
+)
 from lx_dtypes.models.knowledge_base.examination import Examination
 from lx_dtypes.models.knowledge_base.study_preset import StudyPreset
 from lx_dtypes.models.ledger.center.Pydantic import Center
+from lx_dtypes.models.ledger.examiner.Pydantic import Examiner
 from lx_dtypes.packages import create_package, export_package, load_package
 
 _STARTER_RECORDS = "data/records.yml"
+# Kinds with a synthetic starter; report templates need terminology to build on.
+_STARTER_KINDS = (
+    PackageKind.terminology,
+    PackageKind.study,
+    PackageKind.application_data,
+)
 
 
 def _start_package(directory: Path, kind: PackageKind) -> Path:
     name = re.sub(r"[^a-z0-9]+", "_", directory.absolute().name.lower()).strip("_")
     if not name:
         raise ValueError("Choose a folder name containing a letter A–Z or a digit.")
+    record: KB_MODELS
     if kind is PackageKind.study:
         record = StudyPreset(
             name="example_study",
@@ -29,12 +41,27 @@ def _start_package(directory: Path, kind: PackageKind) -> Path:
             name_en="Example study",
             centers=[Center(name="example_center")],
         )
-    else:
+    elif kind is PackageKind.application_data:
+        record = CenterEmployeeList(
+            name="example_staff",
+            name_de="Beispielpersonal",
+            name_en="Example staff",
+            examiners=[
+                Examiner(
+                    center="example_center",
+                    first_name="Example",
+                    last_name="Clinician",
+                )
+            ],
+        )
+    elif kind is PackageKind.terminology:
         record = Examination(
             name="example_examination",
             name_de="Beispieluntersuchung",
             name_en="Example examination",
         )
+    else:
+        raise ValueError(f"No starter exists for {kind.value} packages.")
     return create_package(
         directory,
         name=name,
@@ -52,7 +79,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     init.add_argument("directory", type=Path, help="New package folder.")
     init.add_argument(
         "--kind",
-        choices=(PackageKind.terminology.value, PackageKind.study.value),
+        choices=tuple(kind.value for kind in _STARTER_KINDS),
         default=PackageKind.terminology.value,
         help="Starter to create (default: terminology).",
     )

@@ -453,3 +453,37 @@ cleanup_20261123:
     coverage: Existing valid/invalid contract tests are reused; no test coverage percentage equivalence claimed. Trace describes selected scenarios only.
     broad_tests: A separate full pytest run was already active; no second broad suite was started.
     guard: Local dead-code baseline, guard task and feature tracker remain absent; direct configured-scope Vulture scan used.
+
+cleanup_20261203:
+  review_date: '2026-12-03'
+  base_revision: b791eb16
+  scope: Python package, repository scripts and tests, plus reference searches in local downstream checkouts.
+  removals:
+  - path: lx_dtypes/django/api/stubs.py
+    symbol: TypedNinjaAPIClient
+    classification: confirmed_dead
+    evidence: Definition only in source searches. No imports, package re-exports, or route registration.
+    physical_lines_removed: 9
+    baseline_radon_cc: 2
+  - path: lx_dtypes/utils/testing.py
+    symbol: create_random_noise_video
+    classification: confirmed_dead
+    evidence: Definition only. The video fixture imports create_black_video.
+    physical_lines_removed: 45
+    baseline_radon_cc: 10
+  - path: lx_dtypes/models/contracts/ffmpeg_metadata.py
+    symbol: ensure_sequence_of_probe_payloads
+    classification: confirmed_dead
+    evidence: Definition only, absent from module exports. Downstream metadata code uses the probe models.
+    physical_lines_removed: 8
+    baseline_radon_cc: 1
+  verification:
+    structure: Passed.
+    pyright: Focused API, fixture utility, and probe contract check reported zero diagnostics.
+    ruff: F401 and F841 checks passed.
+    vulture: Minimum confidence 90 scan reduced two findings to the existing reserved DbInterface parameter.
+    guard: The quality:dead-code task is absent.
+    focused_tests: 28 Ninja route tests, 1 black-video fixture test, and 5 downstream FFmpeg metadata tests passed.
+    fixture_environment: The original fixture source reproduced the GLIBC version mismatch. The test passed with a temporary wrapper that unsets LD_LIBRARY_PATH for FFmpeg only.
+    comparison: The retained syntax trees in both edited Python modules match the baseline.
+  limitations: External consumers outside the searched checkouts and non-Python source trees were not verified.

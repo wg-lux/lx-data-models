@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, Literal, Protocol, TypeVar, cast
+from typing import Any, Literal, cast
 
 from django.http import HttpResponse
 from ninja.errors import HttpError  # type: ignore[import-untyped]
 
+from lx_dtypes.django.api.route_registry import ResponseRoutes
 from lx_dtypes.language import DEFAULT_LANGUAGE
 from lx_dtypes.models.contracts import KnowledgeBaseContract
 from lx_dtypes.models.interface.KnowledgeBase import SemanticAdmissibilityError
@@ -35,20 +36,7 @@ from .report_template_builder import (
 )
 from .request_types import BaseRequest
 
-F = TypeVar("F", bound=Callable[..., Any])
 ReportTemplateCapability = Literal["report_template:read", "report_template:write"]
-
-
-class _RouteDecorator(Protocol):
-    def __call__(self, func: F, /) -> F: ...
-
-
-class _TypedApi(Protocol):
-    def get(self, path: str, /) -> _RouteDecorator: ...
-
-    def post(self, path: str, /, *, response: object = ...) -> _RouteDecorator: ...
-
-    def create_response(self, request: Any, data: Any, *, status: int) -> Any: ...
 
 
 def _compile_report_template(
@@ -118,7 +106,7 @@ def _attach_loaded_kb_identity(
 
 
 def register_report_template_routes(
-    api: _TypedApi,
+    api: ResponseRoutes,
     *,
     load_module_kb: Callable[..., KnowledgeBaseContract],
     clear_kb_caches: Callable[[], None],

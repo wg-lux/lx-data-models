@@ -30,11 +30,18 @@ before `1.0` may include documented breaking changes.
 
 ## Installation
 
-`lx-dtypes` supports Python 3.12.
+`lx-dtypes` supports CPython 3.12. The PyPI release workflow builds Linux
+x86-64 and ARM64 manylinux wheels, Intel and Apple Silicon macOS wheels, and
+one source distribution.
 
 ```bash
 python -m pip install lx-dtypes
 ```
+
+Dispatch the [publish workflow](.github/workflows/publish.yml) to build the full
+set and test each installed wheel. The dispatch can optionally upload to
+TestPyPI. Publishing a GitHub release tagged `v<version>` submits the same
+verified artifacts to TestPyPI and then PyPI using Trusted Publishing.
 
 ## Quick start
 

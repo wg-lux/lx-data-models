@@ -1,6 +1,7 @@
 # config.yaml is the required discovery filename; data files may use .yml.
 name: training_preset
 version: "1.0.0"
+package_kind: study
 description: Synthetic documentation example, not a clinical study definition.
 modules: []
 depends_on:

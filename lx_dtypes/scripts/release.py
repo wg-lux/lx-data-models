@@ -436,19 +436,39 @@ def _release_date(value: str) -> datetime.date:
         ) from exc
 
 
-def cmd_build(_: argparse.Namespace) -> int:
-    root = _project_root()
-    version = read_project_version()
-    run_command([sys.executable, "-m", "build"], cwd=root)
+def _current_artifacts(root: Path, version: str) -> list[Path]:
     dist_paths = sorted((root / "dist").glob(f"lx_dtypes-{version}*"))
     if len(dist_paths) != 2:
         raise SystemExit(
             f"Expected exactly one wheel and one sdist for {version}; "
             f"found {len(dist_paths)} artifact(s)."
         )
-    verify_storage_artifacts(version=version, artifacts=dist_paths)
-    verify_migration_artifacts(root, version=version, artifacts=dist_paths)
-    verify_knowledge_base_artifacts(root, version=version, artifacts=dist_paths)
+    return dist_paths
+
+
+def verify_wheel_platform_tags(artifacts: list[Path]) -> None:
+    """Reject wheels whose platform tag PyPI refuses.
+
+    A plain ``linux_*`` tag means the wheel was linked against the build host's
+    glibc; PyPI accepts only portable ``manylinux``/``musllinux`` Linux tags.
+    """
+    for artifact in artifacts:
+        if artifact.suffix != ".whl":
+            continue
+        platform_tags = artifact.stem.rsplit("-", 1)[-1].split(".")
+        unsupported = [tag for tag in platform_tags if tag.startswith("linux_")]
+        if unsupported:
+            raise SystemExit(
+                f"{artifact.name} has platform tag(s) {', '.join(unsupported)}, "
+                "which PyPI rejects. Build a portable wheel with 'make package' "
+                "(maturin --zig --compatibility manylinux2014)."
+            )
+
+
+def _verify_artifacts(root: Path, *, version: str, artifacts: list[Path]) -> None:
+    verify_storage_artifacts(version=version, artifacts=artifacts)
+    verify_migration_artifacts(root, version=version, artifacts=artifacts)
+    verify_knowledge_base_artifacts(root, version=version, artifacts=artifacts)
     run_command(
         [
             sys.executable,
@@ -458,14 +478,33 @@ def cmd_build(_: argparse.Namespace) -> int:
         cwd=root,
     )
     run_command(
-        [sys.executable, "-m", "twine", "check", *[str(path) for path in dist_paths]],
+        [sys.executable, "-m", "twine", "check", *[str(path) for path in artifacts]],
         cwd=root,
     )
+
+
+def cmd_build(_: argparse.Namespace) -> int:
+    root = _project_root()
+    version = read_project_version()
+    run_command([sys.executable, "-m", "build"], cwd=root)
+    dist_paths = _current_artifacts(root, version)
+    _verify_artifacts(root, version=version, artifacts=dist_paths)
     print(f"Built and validated lx-dtypes {version} artifacts only.")
     print(
         "Publish these artifacts through the protected GitHub workflow; "
         "do not upload dist/* from a reused local directory."
     )
+    return 0
+
+
+def cmd_verify(_: argparse.Namespace) -> int:
+    """Check already-built artifacts, including PyPI platform-tag acceptance."""
+    root = _project_root()
+    version = read_project_version()
+    dist_paths = _current_artifacts(root, version)
+    verify_wheel_platform_tags(dist_paths)
+    _verify_artifacts(root, version=version, artifacts=dist_paths)
+    print(f"Verified publishable lx-dtypes {version} artifacts.")
     return 0
 
 
@@ -512,6 +551,15 @@ def build_parser() -> argparse.ArgumentParser:
         "build", help="Build sdist/wheel and run twine metadata checks."
     )
     build_parser.set_defaults(func=cmd_build)
+
+    verify_parser = subparsers.add_parser(
+        "verify",
+        help=(
+            "Check this version's existing dist/ artifacts and reject wheel "
+            "platform tags that PyPI refuses."
+        ),
+    )
+    verify_parser.set_defaults(func=cmd_verify)
 
     return parser
 

@@ -9,7 +9,13 @@ from datetime import date
 from typing import Annotated, Literal, Protocol, Self, cast
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from lx_dtypes.models.descriptor_value import DescriptorValue
 from lx_dtypes.models.knowledge_base.classification_choice_descriptor.ClassificationChoiceDescriptor import (
@@ -21,6 +27,13 @@ from lx_dtypes.models.model import DtypesModel, FrozenContractModel, StrictContr
 
 from .dtypes_record_persistence import DtypesRecordPersistencePayload
 from .knowledge_base import KnowledgeBaseIdentity
+from .table_blocks import (
+    COLUMN_LETTER_PATTERN,
+    TableBlockSelector,
+    TableContextBlock,
+    TableRecordShape,
+    TableRowRecords,
+)
 
 
 class TableColumn(FrozenContractModel):
@@ -221,19 +234,45 @@ class TableClassification(StrictContractModel):
     )
 
 
+def _classification_groups(
+    classifications: dict[str, TableClassification | TableColumn],
+) -> dict[str, TableClassification]:
+    return {
+        name: item
+        if isinstance(item, TableClassification)
+        else TableClassification(choice=item)
+        for name, item in classifications.items()
+    }
+
+
 class TableFinding(StrictContractModel):
     finding: ColumnMapping
     classifications: dict[str, TableClassification | ColumnMapping] = Field(
         default_factory=dict
     )
+    interventions: dict[str, ColumnMapping] = Field(
+        default_factory=dict, max_length=100
+    )
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_shape(self, handler: SerializerFunctionWrapHandler):
+        payload: dict[str, object] = handler(self)
+        if not self.interventions:
+            payload.pop("interventions", None)
+        return payload
 
     def classification_groups(self) -> dict[str, TableClassification]:
-        return {
-            name: item
-            if isinstance(item, TableClassification)
-            else TableClassification(choice=item)
-            for name, item in self.classifications.items()
-        }
+        return _classification_groups(self.classifications)
+
+
+class TableIndication(StrictContractModel):
+    indication: ColumnMapping
+    classifications: dict[str, TableClassification | ColumnMapping] = Field(
+        default_factory=dict
+    )
+
+    def classification_groups(self) -> dict[str, TableClassification]:
+        return _classification_groups(self.classifications)
 
 
 class TableSource(StrictContractModel):
@@ -241,12 +280,26 @@ class TableSource(StrictContractModel):
     encoding: Literal["utf-8-sig", "utf-8", "cp1252"] = "utf-8-sig"
     sheet: str | None = None
     header_row: int = Field(default=1, ge=1, le=100)
+    block: TableBlockSelector | None = None
+    context: list[TableContextBlock] = Field(default_factory=list, max_length=100)
+    record_shape: TableRecordShape = Field(default_factory=TableRowRecords)
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_shape(self, handler: SerializerFunctionWrapHandler):
+        payload: dict[str, object] = handler(self)
+        if self.block is None:
+            payload.pop("block", None)
+            if not self.context:
+                payload.pop("context", None)
+            if isinstance(self.record_shape, TableRowRecords):
+                payload.pop("record_shape", None)
+        return payload
 
 
 class TableMapping(StrictContractModel):
-    """One row is one examination; named finding groups preserve lesion identity."""
+    """Data-only projection from a source table to examination records."""
 
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     mapping_id: UUID = Field(strict=False)
     name: str = Field(min_length=1, max_length=255)
     knowledge_base: KnowledgeBaseIdentity
@@ -260,6 +313,45 @@ class TableMapping(StrictContractModel):
     examination: ColumnMapping
     finding: ColumnMapping | None = None
     findings: dict[str, TableFinding] = Field(default_factory=dict, max_length=100)
+    indications: dict[str, TableIndication] = Field(
+        default_factory=dict, max_length=100
+    )
+    examiners: dict[str, ColumnMapping] = Field(default_factory=dict, max_length=100)
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_shape(self, handler: SerializerFunctionWrapHandler):
+        payload: dict[str, object] = handler(self)
+        if not self.indications:
+            payload.pop("indications", None)
+        if not self.examiners:
+            payload.pop("examiners", None)
+        return payload
+
+    @model_validator(mode="after")
+    def schema_fields(self) -> Self:
+        if self.schema_version == "1.0":
+            if (
+                self.source.model_fields_set & {"block", "context", "record_shape"}
+                or self.model_fields_set & {"indications", "examiners"}
+                or any(
+                    "interventions" in group.model_fields_set
+                    for group in self.findings.values()
+                )
+            ):
+                raise ValueError(
+                    "Block selection and clinical extensions require schema 1.1"
+                )
+            return self
+        if self.source.block is None:
+            raise ValueError("Schema 1.1 requires source.block")
+        if self.source.header_row != 1:
+            raise ValueError("Schema 1.1 uses source.block to select the header")
+        context_anchors = {block.anchor for block in self.source.context}
+        if len(context_anchors) != len(self.source.context):
+            raise ValueError("Context anchors must be unique")
+        if self.source.block.anchor in context_anchors:
+            raise ValueError("Context anchors must differ from the table anchor")
+        return self
 
     @model_validator(mode="after")
     def complete_identity(self) -> Self:
@@ -278,6 +370,18 @@ class TableMapping(StrictContractModel):
             raise ValueError("The finding group name is reserved by the shorthand")
         if any(not name.strip() for name in self.findings):
             raise ValueError("Finding group names must be nonempty")
+        if any(
+            not name.strip()
+            for entries in (
+                self.indications,
+                self.examiners,
+                *(group.interventions for group in self.findings.values()),
+            )
+            for name in entries
+        ):
+            raise ValueError(
+                "Indication, examiner and intervention names must be nonempty"
+            )
         return self
 
     def finding_groups(self) -> dict[str, TableFinding]:
@@ -287,8 +391,13 @@ class TableMapping(StrictContractModel):
         return groups
 
 
+TableRowPosition = (
+    Annotated[int, Field(ge=1)] | Annotated[str, Field(pattern=COLUMN_LETTER_PATTERN)]
+)
+
+
 class TableRecord(DtypesModel):
-    row_number: int = Field(ge=1)
+    row_number: TableRowPosition
     source_id: UUID
     patient: ReportPatientInfo
     examination_date: date
@@ -344,11 +453,12 @@ class TableImportResult(DtypesModel):
 class TableExtractionError(ValueError):
     """Safe diagnostics: source values and extractor exceptions never enter HTTP errors."""
 
-    def __init__(self, row_number: int, field: str, code: str) -> None:
+    def __init__(self, row_number: TableRowPosition, field: str, code: str) -> None:
         self.row_number = row_number
         self.field = field
         self.code = code
-        super().__init__(f"Row {row_number}, field {field}: {code}")
+        source_axis = "Column" if isinstance(row_number, str) else "Row"
+        super().__init__(f"{source_axis} {row_number}, field {field}: {code}")
 
 
 # Extractors are supplied by trusted Python callers, never imported by YAML.

@@ -18,10 +18,10 @@ entrypoints:
   purpose: Contribution and context protocol
 - name: Release workflow
   file: .github/workflows/publish.yml
-  purpose: Build and verify portable Linux release artifacts.
+  purpose: Build and test Linux and macOS wheels, then publish the complete artifact set.
 - name: Package build
   file: Makefile
-  purpose: make package builds and verifies the sdist and the wheel with the Rust native core.
+  purpose: make package builds a manylinux wheel (maturin --zig) and the sdist, verifies them for PyPI, and make pypi-upload uploads them.
 - name: Structure linter
   file: scripts/lint_structure.py
   purpose: Validate the context graph
@@ -32,6 +32,8 @@ dependencies:
   internal: []
   external:
   - Python 3.12
+  - Rust and Cargo
+  - maturin
   - uv
   - Git
   - pytest

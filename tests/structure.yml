@@ -53,6 +53,9 @@ entrypoints:
 - name: Table import vocabulary tests
   file: unit/lx_dtypes/models/interface/test_table_import_vocabulary.py
   purpose: Validate packaged aliases, concept targets and ambiguous header suggestions
+- name: Table layout and mapping tests
+  file: unit/lx_dtypes/models/contracts/test_table_blocks.py
+  purpose: Validate privacy-bounded layouts, versioned block selection and legacy serialization compatibility
 - name: Categorical study tests
   file: unit/lx_dtypes/stats/test_study_categorical.py
   purpose: Numerical reference, sparse tables, diagnostic pairs and explicit missingness
@@ -119,6 +122,9 @@ entrypoints:
 - name: Context tests
   file: test_structure.py
   purpose: Schema and manifest graph drift checks
+- name: Maintainer media recovery contract tests
+  file: unit/lx_dtypes/models/contracts/test_media_recovery.py
+  purpose: Validate strict recovery request and response boundaries, withheld paths and identifiers, and review confirmation
 - name: Package workflow tests
   file: unit/lx_dtypes/test_packages.py
   purpose: Verify creation, portable ZIP roundtrips, archive rejection, explicit registry dependency loading,

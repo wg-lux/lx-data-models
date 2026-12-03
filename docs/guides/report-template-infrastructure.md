@@ -92,6 +92,14 @@ native lane with `uv run pytest -m rust`, or deselect it with `-m "not rust"`
 when no Rust toolchain is available. Build the distribution with `uv run lx-dtypes-release build`. The build
 requires a Rust toolchain and a C linker.
 
+That build is tagged for the host (`linux_x86_64`), and PyPI rejects such
+wheels. To build a wheel you can upload, run `make package`. It uses
+`maturin --zig` to build a `manylinux2014` wheel and the sdist. It then runs
+`lx-dtypes-release verify`, which rejects host-only platform tags, and
+`scripts/verify_wheel.py`. `make pypi-upload` verifies the files again and
+uploads only the current version's files with twine. The protected GitHub
+publish workflow builds its wheels in a `manylinux_2_28` container instead.
+
 ## Status Summary
 
 Current state:

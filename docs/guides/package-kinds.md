@@ -64,6 +64,7 @@ Common mistakes and how the lint reports them:
 | Records of several kinds in one package | `package_kind_content_violation` | Split the package |
 | Terminology depending on report templates or a study | `package_kind_dependency_violation` | Reverse the dependency; terminology is the base layer |
 | Declared kind differs from the reviewed catalog kind | `package_kind_conflict` | Correct the declaration |
+| Study metadata names terminology it does not depend on, or a concept that package does not define | `study_reference_unresolved` | Add the terminology package to `depends_on` at the required version, or correct the name |
 
 ## Kinds
 
@@ -76,6 +77,22 @@ Common mistakes and how the lint reports them:
 
 `PackageKind` is exported from `lx_dtypes` and `lx_dtypes.models.contracts`.
 `package_kind_dependency_allowed(kind, dependency_kind)` evaluates the table.
+
+## What each kind supports
+
+Each kind owns one job. The package check enforces what each kind may define
+and how it may reference the others.
+
+| Kind | Defines itself | References other kinds through | Checked at package load |
+| --- | --- | --- | --- |
+| `terminology` | Clinical concepts and their validators (`TERMINOLOGY_MODELS`) | `depends_on` on terminology and application data | Concept references resolve; no records of other kinds |
+| `report_templates` | Templates, sections, report findings and template validators; local terminology only with a warning | `depends_on` on terminology, report templates and application data | Template validator names resolve in the closure |
+| `study` | `study_preset` records: host setup (centers, genders, labels, label sets) and `study_metadata` (cohort criteria, analyses, text extraction, label presentation) | `depends_on`, plus exact `module`/`version` pairs in `study_metadata.terminology_requirements` | Each requirement is in the `depends_on` closure at that version and is a terminology or report-templates package; each examination, finding, classification and choice the study names is defined there (`study_reference_unresolved`); no validators |
+| `application_data` | `reference_catalog` and `center_employee_list` records for the host | `depends_on` on application data and terminology | Catalogs carry no clinical concepts; no validators |
+
+`lx-dtypes-package init --kind` creates a checked starter for `terminology`,
+`study` and `application_data`. Report-template packages build on existing
+terminology, so start them from a terminology package instead.
 
 ## Kinds stay separate
 

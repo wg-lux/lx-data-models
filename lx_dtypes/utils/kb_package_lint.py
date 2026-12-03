@@ -6,6 +6,7 @@ import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import yaml
 from pydantic import ValidationError
@@ -386,6 +387,7 @@ def _kind_issues(
         content_issue = _kind_content_issue(config_path, kb, content_kind)
         if content_issue is not None:
             issues.append(content_issue)
+    issues.extend(_study_reference_issues(config_path, kb, reviewed))
     try:
         findings = loaded_package_kind_findings(kb, package_kinds=reviewed)
     except ValueError as exc:
@@ -401,6 +403,137 @@ def _kind_issues(
         if finding.status == "violation"
     )
     return issues
+
+
+class _OwnedRecord(Protocol):
+    @property
+    def kb_module_name(self) -> str: ...
+
+
+# Packages a study may name in ``terminology_requirements``: both define concepts.
+_STUDY_REQUIREMENT_KINDS = frozenset(
+    {PackageKind.terminology, PackageKind.report_templates}
+)
+
+
+def _study_reference_issues(
+    config_path: Path,
+    kb: KnowledgeBase,
+    reviewed: Mapping[tuple[str, str], PackageKind],
+) -> list[KbYamlLintIssue]:
+    """Resolve the package's own study metadata against its loaded closure.
+
+    A study names terminology by exact ``module``/``version``; each named package
+    must be in this package's ``depends_on`` closure at that version, and every
+    examination, finding, classification and choice the study names must be
+    defined in that package's own closure. Without this check a study package
+    loads while pointing at concepts no host can resolve.
+    """
+    owners = kb.composed_module_names()
+    configs = kb.resolved_module_configs()
+    problems: list[str] = []
+    for preset in sorted(kb.study_preset.values(), key=lambda item: item.name):
+        if preset.kb_module_name not in owners:
+            continue
+        metadata = preset.study_metadata
+        closures: dict[tuple[str, str], frozenset[str]] = {}
+        for requirement in metadata.terminology_requirements:
+            identity = f"{requirement.module}@{requirement.version}"
+            config = configs.get(requirement.module)
+            if config is None or config.version != requirement.version:
+                problems.append(
+                    f"{preset.name} requires {identity}, which is not in its "
+                    "depends_on closure at that version"
+                )
+                continue
+            kind = config.package_kind or reviewed.get((config.name, config.version))
+            if kind is not None and kind not in _STUDY_REQUIREMENT_KINDS:
+                problems.append(
+                    f"{preset.name} requires {identity}, whose package_kind is "
+                    f"{kind.value}; "
+                    "terminology requirements name terminology or "
+                    "report_templates packages"
+                )
+            closures[(requirement.module, requirement.version)] = frozenset(
+                {config.name, *config.modules}
+            )
+
+        def unresolved(
+            module: str,
+            version: str,
+            records: Mapping[str, _OwnedRecord],
+            name: str,
+            *,
+            closures: Mapping[tuple[str, str], frozenset[str]] = closures,
+        ) -> bool:
+            closure = closures.get((module, version))
+            if closure is None:
+                return False  # The missing requirement is already reported.
+            record = records.get(name)
+            return record is None or record.kb_module_name not in closure
+
+        def missing(
+            label: str,
+            module: str,
+            version: str,
+            name: str,
+            *,
+            preset_name: str = preset.name,
+        ) -> None:
+            problems.append(
+                f"{preset_name} names {label} {name!r}, which "
+                f"{module}@{version} and its dependencies do not define"
+            )
+
+        for criterion in metadata.inclusion_criteria:
+            for concept in criterion.concepts:
+                records = (
+                    kb.examination if concept.kind == "examination" else kb.finding
+                )
+                if unresolved(concept.module, concept.version, records, concept.name):
+                    missing(concept.kind, concept.module, concept.version, concept.name)
+        for analysis in metadata.analysis_definitions:
+            if unresolved(
+                analysis.module, analysis.version, kb.finding, analysis.unit_finding
+            ):
+                missing(
+                    "analysis unit finding",
+                    analysis.module,
+                    analysis.version,
+                    analysis.unit_finding,
+                )
+        for rule in (
+            *metadata.text_extraction,
+            *metadata.classification_text_extraction,
+        ):
+            if unresolved(rule.module, rule.version, kb.finding, rule.finding):
+                missing(
+                    "text-extraction finding", rule.module, rule.version, rule.finding
+                )
+        for rule in metadata.classification_text_extraction:
+            if unresolved(
+                rule.module, rule.version, kb.classification, rule.classification
+            ):
+                missing(
+                    "classification", rule.module, rule.version, rule.classification
+                )
+                continue
+            classification = kb.classification.get(rule.classification)
+            choices = classification.classification_choices if classification else []
+            if rule.choice not in ([choices] if isinstance(choices, str) else choices):
+                problems.append(
+                    f"{preset.name} names choice {rule.choice!r}, which is not a "
+                    f"choice of classification {rule.classification!r}"
+                )
+    return [
+        _config_issue(
+            config_path,
+            "study_reference_unresolved",
+            f"Study preset {problem}. Add the terminology package to depends_on "
+            "at the required version, or correct the reference.",
+        )
+        for problem in problems
+    ]
 
 
 def check_packaged_knowledge_bases(

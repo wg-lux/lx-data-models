@@ -4,10 +4,11 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import RLock
-from typing import Any, Protocol, TypeVar
+from typing import Any
 
 from ninja.errors import HttpError  # type: ignore[import-untyped]
 
+from lx_dtypes.django.api.route_registry import ReadRoutes
 from lx_dtypes.models.contracts.json_types import JsonObject
 from lx_dtypes.models.contracts.knowledge_base import KnowledgeBaseIdentity
 from lx_dtypes.models.contracts.knowledge_base_graph import (
@@ -19,16 +20,6 @@ from lx_dtypes.models.contracts.knowledge_base_graph import (
 )
 
 from .request_types import BaseRequest
-
-F = TypeVar("F", bound=Callable[..., Any])
-
-
-class _RouteDecorator(Protocol):
-    def __call__(self, func: F, /) -> F: ...
-
-
-class _TypedApi(Protocol):
-    def get(self, path: str, /) -> _RouteDecorator: ...
 
 
 @dataclass(frozen=True)
@@ -90,7 +81,7 @@ class KnowledgeBaseGraphRouteCache:
 
 
 def register_knowledge_base_graph_routes(
-    api: _TypedApi,
+    api: ReadRoutes,
     *,
     load_module_kb: Callable[..., KnowledgeBaseGraphSource],
     graph_cache: KnowledgeBaseGraphRouteCache | None = None,

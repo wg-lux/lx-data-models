@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from lx_dtypes.models.contracts.video_reimport import (
+    VideoRecoveryReimportPayload,
     VideoReimportApiResponsePayload,
     VideoReimportDispatchResult,
     VideoReimportHistoryConfig,
@@ -56,6 +57,24 @@ def test_video_reimport_history_config_rejects_extra_fields() -> None:
                 "queue": "ffmpeg_media",
                 "unexpected": "value",
             }
+        )
+
+
+def test_recovery_reimport_coordinates_are_server_owned() -> None:
+    with pytest.raises(ValidationError, match="assigned by the server"):
+        validate_video_reimport_request_payload(
+            {"recovery": {"hub_reimport_notice": True}}
+        )
+    config = VideoReimportHistoryConfig(
+        queue="ffmpeg_media",
+        recovery=VideoRecoveryReimportPayload(
+            previous_sensitive_meta_id=4, hub_reimport_notice=True
+        ),
+    )
+    assert VideoReimportHistoryConfig.model_validate(config.model_dump()) == config
+    with pytest.raises(ValidationError):
+        VideoReimportHistoryConfig.model_validate(
+            {"queue": "ffmpeg_media", "recovery": {"previous_sensitive_meta_id": "4"}}
         )
 
 

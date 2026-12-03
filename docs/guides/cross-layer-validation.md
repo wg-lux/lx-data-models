@@ -400,6 +400,45 @@ bounds and admissible values. The parser converts source representation and
 delegates value validation to that owning definition. It does not invent
 terminology or execute mapping expressions.
 
+Schema `1.0` maps one row to one examination and selects the header through
+`source.header_row`. Repeated header names keep the last occurrence. The
+serialized schema `1.0` representation remains byte-compatible with existing
+mappings.
+
+Schema `1.1` selects a detected table through `source.block`. Store the
+header's top-left cell as `anchor` and choose the orientation `rows` or
+`columns`. The `header_rows` field counts headers along that axis. For a table
+without headers, use `header_rows: 0` and set `anchor` to the top-left data cell.
+An optional `last_row` limits the table at an absolute sheet row. The anchor
+stays stable as rows are added to an export. Detected ranges and block IDs
+belong to the inspection response.
+
+The host returns a typed `TableLayout` with sheet and block geometry, column
+headers and profiles, key-value keys, and explicitly requested table-column
+values. The layout omits title and note text, the values in key-value blocks,
+and data cells outside explicit value requests.
+
+Use the column key shown in the layout when writing a mapping. A single
+header keeps its text, multi-level header parts join with ` / `, and a blank
+header uses `col:<letter>`. Duplicate headers receive a space, `#`, and the
+one-based occurrence number. A generated key that collides with a literal
+header repeats its suffix until it is unique. For example, headers `Finding`,
+`Finding`, and `Finding #2` yield `Finding #1`, `Finding #2 #2`, and
+`Finding #2`. Select the physical occurrence you want and store its exact
+key in the mapping. Add key-value block anchors to
+`source.context` to make the value for each key available on every record
+as `kv:<key>`. A row mapping can use the context columns for patient identity
+when the source document states those details once above the table.
+
+Set `source.record_shape.kind` to `grouped` for long-format exports and
+provide a list of source column keys in `source.record_shape.key`. A group
+covers consecutive source records sharing the key. Each group uses its
+mapped `row_id` for replay identity. Finding groups may define named
+`interventions`. Named `indications` may include classifications and
+descriptors, and named `examiners` map source values into the examination.
+See the study table import guide in the endoreg-db repository's docs folder
+for supported formats, examples and the host import workflow.
+
 Default English/German header aliases and common gender/examination translations
 live in `lx_dtypes/data/table_import_vocabulary.yml`. Load a fresh validated copy
 and obtain candidate source headers with:

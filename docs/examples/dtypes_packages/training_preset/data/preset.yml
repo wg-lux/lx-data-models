@@ -4,6 +4,18 @@
   name_de: Schulungseinrichtung (synthetisch)
   centers:
     - name: training_center
+  # Study metadata names terminology by exact identity. The package lint checks
+  # that training_terminology@1.0.0 is in depends_on and defines each concept.
+  study_metadata:
+    terminology_requirements:
+      - module: training_terminology
+        version: "1.0.0"
+    inclusion_criteria:
+      - name: training_examinations
+        description: Examinations recorded for the synthetic training study.
+        concepts:
+          - kind: examination
+            name: training_examination
   genders:
     - name: unknown
       abbreviation: "?"
