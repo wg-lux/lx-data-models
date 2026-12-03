@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.2]
 
 ### Removed
 
@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lx_dtypes.utils.testing.create_random_noise_video`, and
   `lx_dtypes.models.contracts.ffmpeg_metadata.ensure_sequence_of_probe_payloads`.
   Code that needs a mutable copy of a probe stream sequence can call `list()`.
+- Recovery contracts
 
 ## [0.8.1]
 
