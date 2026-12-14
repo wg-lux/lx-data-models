@@ -1,3 +1,5 @@
+# Spreadsheet suggestions | TableImportVocabulary | load_table_import_vocabulary
+# Patient form choices and study-specific gender aliases belong in the study vocabulary.
 # Suggested headers and exact value translations, reviewed by the importing host.
 # Concepts must exist in the selected TableMapping knowledge-base version.
 schema_version: '1.0'

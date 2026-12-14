@@ -1,3 +1,4 @@
+# Resource inventory for authors and checks. Only package config.yaml files select KB records.
 schema_version: '1.0'
 owner: lx-dtypes maintainers
 purpose: Definition contracts and resource inventory; not a runtime package manifest.
@@ -747,13 +748,45 @@ sidecars:
   contract: coloreg_annotation_mapping_v2
   notes: Review hints for the versioned snare label set and individual resection findings.
   validation: AnnotationFindingMappings and test_coloreg_resection.py.
-- path: table_import_vocabulary.yml
+- path: vocabularies/study/patient_documents.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
+    a deployment override, then study_metadata.vocabulary.
+  notes: Patient, staff, media review and PDF document-type choices. Bilingual labels, required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/study/cohort_rules.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
+    a deployment override, then study_metadata.vocabulary.
+  notes: Cohort membership, examination linking and eligibility rule choices. Bilingual labels, required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/study/statistical_analysis.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
+    a deployment override, then study_metadata.vocabulary.
+  notes: Analysis method, design, missing-data and status choices. Bilingual labels, required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/study/table_import_options.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
+    a deployment override, then study_metadata.vocabulary.
+  notes: Table importer delimiter, encoding, mapping source and date format choices. Bilingual labels, required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/table_import_vocabulary.yml
   contract: TableImportVocabulary
+  loader: lx_dtypes.models.interface.table_import.load_table_import_vocabulary
+  selection: Table mapping suggestions with optional terms from the selected knowledge base.
   notes: Reviewed table header and exact value suggestions; not KB records or an executable
     mapping.
   validation: load_table_import_vocabulary and focused vocabulary tests.
-- path: reference_migrations.yml
+- path: migrations/reference_migrations.yml
   contract: ReferenceMigrationCatalog
+  loader: lx_dtypes.models.contracts.reference_migration.load_reference_migrations
+  selection: Reference reconciliation for an exact target release.
   notes: Reviewed field changes for migrating existing host reference rows into an
     exact target package; not KB records. Safe classes need no entry.
   validation: load_reference_migrations and tests/unit/lx_dtypes/models/contracts/test_reference_migration.py.
@@ -814,6 +847,11 @@ migration:
     hydrated registry copies are unchanged.
   report_templates: Current reporting packages move to data/report_templates/<package>;
     concept definitions move to data/terminology/<package>_terminology.
+  vocabularies: data/study_vocabulary.yml -> data/vocabularies/study/<domain>.yml;
+    data/table_import_vocabulary.yml -> data/vocabularies/table_import_vocabulary.yml.
+    Loader functions and their merged results are unchanged.
+  reference_migrations: data/reference_migrations.yml -> data/migrations/reference_migrations.yml;
+    load_reference_migrations and REFERENCE_MIGRATIONS_FILE are unchanged.
 report_templates:
 - manifest: report_templates/report_electrosurgery/config.yaml
   module: report_electrosurgery

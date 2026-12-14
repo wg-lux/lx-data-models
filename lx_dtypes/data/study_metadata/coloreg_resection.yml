@@ -1,4 +1,5 @@
-# Owner: ColoReg study authors; structural contract: StudySetupDefinition.
+# Study setup | StudySetupDefinition | parse_study_setup_yaml
+# Owner: ColoReg study authors.
 # Descriptive rules never imply a significance test; unresolved protocol choices remain drafts.
 # Canonical endpoint and linkage specification: docs/guides/coloreg-resection-study.md.
 # These cohorts select candidate examinations, not an automatically evaluated >=20 mm analysis population.

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from importlib import import_module
 from pathlib import Path
+
+from django.conf import settings
 
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
@@ -32,6 +35,17 @@ def hydrate_shipped_terminology(path: str | Path | None = None) -> Path:
     return service.registry_path
 
 
+def _review_selection(module: str, version: str) -> None:
+    if not settings.configured:
+        return
+    host = getattr(settings, "LX_DTYPES_HOST_MODELS_MODULE", None)
+    if host:
+        review = getattr(import_module(host), "require_terminology_review", None)
+        if not callable(review):
+            raise ValueError("Configured host lacks terminology review integration")
+        review(module, version)
+
+
 @lru_cache(maxsize=1)
 def get_terminology_service() -> TerminologyService:
     """Construct the service without reading or provisioning its registry.
@@ -39,7 +53,9 @@ def get_terminology_service() -> TerminologyService:
     Safe to call while registering routes. Run hydrate_shipped_terminology()
     explicitly during deployment or in a test fixture that needs editable data.
     """
-    return TerminologyService(registry_path=_registry_path())
+    return TerminologyService(
+        registry_path=_registry_path(), review_selection=_review_selection
+    )
 
 
 def active_kb_identity(*, service: TerminologyService | None = None) -> tuple[str, str]:

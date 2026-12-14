@@ -28,6 +28,7 @@ from .study_label_presentation import (
     StudyLabelPresentation,
     StudyLabelPresentationDataDict,
 )
+from .study_vocabulary import StudyVocabularyOverrides, load_study_vocabulary
 
 if TYPE_CHECKING:
     from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
@@ -124,6 +125,10 @@ class StudyClassificationTextRule(StudyTextRuleModel):
 
 
 class StudyMetadata(StudyMetadataModel):
+    vocabulary: StudyVocabularyOverrides = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+
     preferred_report_profession: (
         Annotated[AnnotationProfession, Field(strict=False)] | None
     ) = Field(default=None, exclude_if=lambda value: value is None)
@@ -147,6 +152,14 @@ class StudyMetadata(StudyMetadataModel):
     classification_text_extraction: list[StudyClassificationTextRule] = Field(
         default_factory=list, max_length=500
     )
+
+    @field_validator("vocabulary")
+    @classmethod
+    def validate_vocabulary(
+        cls, value: StudyVocabularyOverrides
+    ) -> StudyVocabularyOverrides:
+        load_study_vocabulary(value)
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -362,6 +375,7 @@ class StudyClassificationTextRuleDataDict(StudyTerminologyRequirementDataDict):
 
 
 class StudyMetadataDataDict(TypedDict):
+    vocabulary: NotRequired[dict[str, list[JsonObject]]]
     preferred_report_profession: NotRequired[str]
     label_presentation: StudyLabelPresentationDataDict | None
     participating_centers: list[ParticipatingCenterDataDict]

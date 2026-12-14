@@ -23,8 +23,8 @@ from lx_dtypes.models.base.app_base_model.ddict.MetaBaseModelDataDict import (
 )
 from lx_dtypes.models.base.app_base_model.pydantic.MetaBaseModel import MetaBaseModel
 from lx_dtypes.models.base.app_base_model.pydantic.StateBaseModel import StateBaseModel
+from lx_dtypes.models.contracts.study_vocabulary import GenderIdentifier
 from lx_dtypes.names import (
-    GENDER_OPTIONS_LITERAL,
     SENSITIVE_META_MODEL_LIST_TYPE_FIELDS,
     SENSITIVE_META_MODEL_NESTED_FIELDS,
     SENSITIVE_META_STATE_MODEL_LIST_TYPE_FIELDS,
@@ -126,7 +126,7 @@ class SensitiveMeta(MetaBaseModel[SensitiveMetaDataDict]):
     casenumber: str | None = None
     pseudo_patient: str | None = None
     pseudo_examination: str | None = None
-    gender: GENDER_OPTIONS_LITERAL = Field(default_factory=str_unknown_factory)
+    gender: GenderIdentifier = Field(default_factory=str_unknown_factory)
     pseudo_examiners: str | list[str] = Field(default_factory=list_of_str_factory)
     sensitive_meta_state: "SensitiveMetaState | None" = None
 

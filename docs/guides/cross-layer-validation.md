@@ -519,7 +519,7 @@ See the study table import guide in the endoreg-db repository's docs folder
 for supported formats, examples and the host import workflow.
 
 Default English/German header aliases and common gender/examination translations
-live in `lx_dtypes/data/table_import_vocabulary.yml`. Load a fresh validated copy
+live in `lx_dtypes/data/vocabularies/table_import_vocabulary.yml`. Load a fresh validated copy
 and obtain candidate source headers with:
 
 ```python

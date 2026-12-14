@@ -5,37 +5,98 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.0] - Unreleased
 
-- Study authors can assign tags to findings with `StudySetupDefinition.finding_tags`.
-  On hosts that support tag assignments, the findings catalog returns
+### Upgrade notes
+
+- The minimum supported Pydantic version is now 2.12.
+- Registry lookup has changed for hosts that set `TERMINOLOGY_ROOT`. In a
+  Django process with that setting, `load_knowledge_base` and
+  `lx-dtypes-kb-registry` now ignore the `LX_DTYPES_KB_REGISTRY` environment
+  variable, as `TerminologyService` already did. A relative
+  `LX_DTYPES_KB_REGISTRY` value now raises `ImproperlyConfigured`. See
+  *Changed* below.
+- Some validation is stricter; see *Changed* below. Data that previously
+  passed can now be rejected: study exchange bundles whose cohorts name
+  concepts their pinned packages do not define, and report coverage with
+  duplicate `concept_id`s.
+- Packaged host data files moved into folders. Code that reads them by path
+  must update; code using the loaders needs no change. The loaders return the
+  same results as before:
+  - `data/study_vocabulary.yml` is split into four domain files under
+    `data/vocabularies/study/`, which `load_study_vocabulary` merges in the
+    order of `STUDY_VOCABULARY_FRAGMENTS`.
+  - `data/table_import_vocabulary.yml` is now
+    `data/vocabularies/table_import_vocabulary.yml`.
+  - `data/reference_migrations.yml` is now
+    `data/migrations/reference_migrations.yml`.
+
+### Added
+
+- Study authors can tag findings with `StudySetupDefinition.finding_tags`.
+  Terminology findings carry reusable `tags`, which the core-concept snapshot
+  exports. On hosts that support tag assignments, the findings catalog returns
   `tag_assignments` with each tag's name and source.
-- The examination ledger and persistence contract accept optional
-  `PExamination.process_evidence` for versioned process evidence.
-  The `report_rules` module defines the shared validator condition for report rules.
+- `lx-dtypes-package export --bundle-shipped` builds a self-contained
+  installation ZIP. It includes the resolved shipped dependencies. `--shipped`
+  still only validates against them.
+- The examination ledger and the persistence contract accept an optional
+  `PExamination.process_evidence` for versioned, specialty-independent process
+  evidence (`lx_dtypes.models.contracts.process_evidence`).
+  `evaluate_process_rule` checks one process rule against that evidence.
+- `lx_dtypes.models.contracts.report_rules` is the new shared home of the
+  report-rule condition types. `ReportTemplateBuilderValidatorCondition`,
+  `FindingsValidatorComparatorLiteral` and `ValidationScalar` moved there, and
+  their previous import paths keep working.
 - Examination records and report submissions support standalone
   `patient_interventions`.
-- `lx-dtypes-package export --bundle-shipped` includes resolved shipped
-  dependencies in the installation ZIP. `--shipped` only validates them.
-- The minimum supported Pydantic version is now 2.12.
-
+- `GET /examinations/{examination_id}/interventions/` lists the interventions
+  of an examination's pinned terminology. Each one carries its treatment,
+  causal and indication links. The route uses the same identity selection and
+  paging as the findings catalog and returns no patient observations.
+- Report drafts can record the AI model that produced editable report text
+  (`report_ai_model`).
+- Finding text extraction supports classification text rules. New
+  finding-recommendation contracts record source spans with exact character
+  offsets.
+- `ReportConceptCoverage` suggests a documentation step for each concept
+  (`review_action`). `review_items()` lists the open items for the current
+  draft.
 - ColoReg 0.3.1 adds versioned snare label mappings for resection review.
-  The v2 contract can suggest segment labels from an explicit classification
-  or intervention. Earlier releases and study pins remain unchanged.
+  The v2 annotation mapping contract (`coloreg_annotation_mapping_v2`, with
+  `labelset_version`) can suggest segment labels from an explicit
+  classification or intervention. ColoReg 0.3.0 is retained unchanged, and
+  existing study pins are unaffected.
+- `lx_dtypes.models.interface.registry_location` holds the single rule for
+  locating the knowledge-base registry.
+
+### Changed
+
 - `load_knowledge_base`, `TerminologyService` and `lx-dtypes-kb-registry` now
-  find the registry with one shared rule
-  (`lx_dtypes.models.interface.registry_location`). The order is: the Django
+  find the registry with one shared rule. The order is: the Django
   `LX_DTYPES_KB_REGISTRY` setting, then Django `TERMINOLOGY_ROOT`, then the
-  `LX_DTYPES_KB_REGISTRY` environment variable. A versioned
-  `load_knowledge_base` call now reads the registry configured through
-  `TERMINOLOGY_ROOT`. With no configuration, it reads the per-user default
-  registry once `hydrate_shipped_terminology()` has provisioned it. Previously
-  both cases raised `KnowledgeBaseRegistryError`. Unversioned loads still use
-  shipped data unless a registry is explicitly configured. **Behavior change:**
-  in a Django process with `TERMINOLOGY_ROOT`, the resolver and the registry
-  command now ignore the environment variable, as the service already did. A
-  relative `LX_DTYPES_KB_REGISTRY` environment value is now rejected with
-  `ImproperlyConfigured`.
+  `LX_DTYPES_KB_REGISTRY` environment variable.
+  - A versioned `load_knowledge_base` call now reads the registry configured
+    through `TERMINOLOGY_ROOT`.
+  - With no configuration, it reads the per-user default registry once
+    `hydrate_shipped_terminology()` has provisioned it. Previously both cases
+    raised `KnowledgeBaseRegistryError`.
+  - Unversioned loads still use shipped data unless a registry is explicitly
+    configured.
+- Package lint and study exchange share one check for terminology references
+  in study metadata. Current and historical cohort definitions in an exchange
+  bundle each resolve against their exact pinned package snapshots. A cohort
+  that names a concept those packages do not define is rejected.
+- `ReportConceptCoverage` rejects duplicate `concept_id`s.
+
+### Documentation
+
+- The study metadata guide now opens with a map of the study documents and how
+  they relate to terminology. The docs index links to it.
+- The advisory validation guide shows the real result of its example and how
+  to resolve it.
+- New guidance covers listing a release's concepts, setup and analysis digests,
+  and registry location.
 
 ## [0.8.2]
 

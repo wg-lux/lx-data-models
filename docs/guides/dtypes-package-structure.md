@@ -859,11 +859,11 @@ migration.
 |---|---|
 | An authored `name_de` changed | `update_display`, automatic |
 | `description` absent (null, empty or `unknown`) and the package authors text | `fill_missing`, automatic |
-| Exact old and new value listed in `lx_dtypes/data/reference_migrations.yml` for the target `module@version` | `declared`, automatic |
+| Exact old and new value listed in `lx_dtypes/data/migrations/reference_migrations.yml` for the target `module@version` | `declared`, automatic |
 | Anything else, including overwriting or erasing existing text | `conflict` |
 
 A conflict blocks the entire import. Add reviewed scalar corrections to
-`reference_migrations.yml` under the new release's exact target identity.
+`lx_dtypes/data/migrations/reference_migrations.yml` under the new release's exact target identity.
 Include the previous value, the value authored by the release, and a reason.
 Leave previously released targets stable so the same migration remains
 available to installations upgrading later.

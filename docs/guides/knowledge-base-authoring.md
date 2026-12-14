@@ -11,6 +11,11 @@ It ties together three parts of the workflow:
 
 ## Read This First
 
+If you want to change a dropdown, first
+[identify its source](study-metadata.md#where-dropdown-values-come-from).
+Use a vocabulary override for local wording and a new terminology release
+for a change in clinical meaning.
+
 For the exact folder layout and complete preset, examination, and optional
 employee examples, start with [Structure of a valid lx-dtypes package](dtypes-package-structure.md).
 The same schema applies to humans, coding agents, and editor-generated packages.
@@ -158,6 +163,16 @@ Because paths are now registry-driven, moving a KB version directory changes onl
 registry state; `config.yaml` remains stable and local.
 
 ### `config.yaml` path normalization model
+
+`DataLoader` builds a knowledge base for authoring and validation. It follows
+the selected module's `depends_on` and `modules` references and reads records
+selected by their manifests. At runtime the registry-aware resolver selects
+an exact module and version. The host separately provisions reference rows.
+
+Keep the standalone resources in the [data inventory](../../lx_dtypes/data/definitions.yml)
+outside `data.files` and `data.dirs`. The study vocabulary, spreadsheet
+suggestions and reference migration rules each have a dedicated reader.
+Import [study setups](#dataset-and-live-cohort-setup-templates) separately.
 
 `DataLoader` discovers `config.yaml` from the resolved `input_dirs`, loads each
 candidate, then calls `KnowledgeBaseConfig.normalize_data_paths(config_file)`.

@@ -69,11 +69,16 @@ class FindingTextExtractor(Protocol):
     ) -> Sequence[FindingMention]: ...
 
 
-class RecommendationSpan(FrozenContractModel):
-    """Half-open Unicode character offsets in the unchanged source."""
+class SourceOffsets(FrozenContractModel):
+    """Half-open Unicode character offsets shared by recommendation contracts."""
 
     start: int = Field(ge=0)
     end: int = Field(gt=0)
+
+
+class RecommendationSpan(SourceOffsets):
+    """Half-open Unicode character offsets in the unchanged source."""
+
     evidence: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -88,7 +93,7 @@ class ClassificationRecommendation(RecommendationSpan):
     choice: str = Field(min_length=1, max_length=255)
 
 
-class FindingRecommendationIdentity(FrozenContractModel):
+class FindingRecommendationIdentity(SourceOffsets):
     finding: str = Field(min_length=1, max_length=255)
     source: Literal["section_note", "imported_report", "llm"]
     source_document: str = Field(min_length=1, max_length=255)
@@ -96,8 +101,6 @@ class FindingRecommendationIdentity(FrozenContractModel):
     model_id: str = Field(min_length=1, max_length=255)
     model_version: str = Field(min_length=1, max_length=255)
     confidence: float | None = Field(ge=0, le=1, allow_inf_nan=False)
-    start: int = Field(ge=0)
-    end: int = Field(gt=0)
 
     @model_validator(mode="after")
     def check_offsets(self) -> "FindingRecommendationIdentity":

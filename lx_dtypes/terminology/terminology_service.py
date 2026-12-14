@@ -121,6 +121,7 @@ class TerminologyService:
     max_zip_bytes: int = 32 * 1024 * 1024
     max_unpacked_bytes: int = 128 * 1024 * 1024
     max_files: int = 4096
+    review_selection: Callable[[str, str], None] | None = None
 
     def __post_init__(self) -> None:
         if not self.registry_path.is_absolute():
@@ -342,6 +343,14 @@ class TerminologyService:
                 raise TerminologyError(
                     409, "Selected bundle identity differs from the requested identity."
                 )
+            if self.review_selection is not None and self._active(payload) != identity:
+                # The host must approve the exact release before any active state changes.
+                try:
+                    self.review_selection(*identity)
+                except ValueError as exc:
+                    raise TerminologyError(
+                        409, "Terminology selection requires local migration review."
+                    ) from exc
             bundle, counts = self._bundle(identity, entry, identity), _counts(kb)
             payload.active = RegistryActiveIdentity(
                 module_name=module_name, version=version

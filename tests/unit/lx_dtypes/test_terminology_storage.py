@@ -271,3 +271,51 @@ def test_cli_registration_and_failure(
     assert main(args) == 1
     assert json.loads(capsys.readouterr().err)["status"] == "error"
     assert before == registry.read_bytes()
+
+
+def test_review_failure_holds_selection_without_touching_registry(
+    package: Path, tmp_path: Path
+) -> None:
+    checked: list[tuple[str, str]] = []
+
+    def review(module: str, version: str) -> None:
+        checked.append((module, version))
+        raise ValueError("unresolved conflicts")
+
+    service = TerminologyService(tmp_path / "registry.json", review_selection=review)
+    service.register_local("training_preset", "1.0.0", input_dirs=[package])
+    previous = service.registry_path.read_bytes()
+    with pytest.raises(TerminologyError, match="migration review") as error:
+        service.select(
+            "training_preset",
+            "1.0.0",
+            expected_revision=service.list_bundles().revision,
+            on_selected=lambda _: pytest.fail("changed tracker"),
+            clear_application_caches=lambda: pytest.fail("cleared caches"),
+        )
+    assert error.value.status == 409
+    assert checked == [("training_preset", "1.0.0")]
+    assert service.registry_path.read_bytes() == previous
+
+
+def test_shared_service_requires_configured_host_review(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.test import override_settings
+
+    service = loader.get_terminology_service()
+    hook = service.review_selection
+    assert hook is not None
+    with override_settings(LX_DTYPES_HOST_MODELS_MODULE=__name__):
+        with pytest.raises(ValueError, match="lacks terminology review"):
+            hook("training_preset", "1.0.0")
+        checked: list[tuple[str, str]] = []
+
+        def accept(module: str, version: str) -> None:
+            checked.append((module, version))
+
+        monkeypatch.setattr(
+            f"{__name__}.require_terminology_review", accept, raising=False
+        )
+        hook("training_preset", "1.0.0")
+        assert checked == [("training_preset", "1.0.0")]

@@ -6,8 +6,8 @@ classifies every differing field without touching storage:
 
 - ``update_display``: a display-only label (``name_de``) changed.
 - ``fill_missing``: absent free text (``description``) gains authored text.
-- ``declared``: a reviewed rule in ``reference_migrations.yml`` names this exact
-  old and new value for the target package.
+- ``declared``: a reviewed rule in ``data/migrations/reference_migrations.yml``
+  names this exact old and new value for the target package.
 - ``conflict``: anything else, including erasing existing text.
 
 Every non-conflicting change is safe to apply automatically. Conflicts are all
@@ -130,7 +130,7 @@ class ReferenceMigrationTarget(FrozenContractModel):
 
 
 class ReferenceMigrationCatalog(FrozenContractModel):
-    """The packaged ``reference_migrations.yml`` sidecar."""
+    """The packaged ``data/migrations/reference_migrations.yml`` sidecar."""
 
     schema_version: Literal[1]
     targets: list[ReferenceMigrationTarget]
@@ -306,7 +306,9 @@ def load_reference_migrations(path: Path | None = None) -> ReferenceMigrationCat
     source = (
         path
         if path is not None
-        else files("lx_dtypes").joinpath("data", REFERENCE_MIGRATIONS_FILE)
+        else files("lx_dtypes").joinpath(
+            "data", "migrations", REFERENCE_MIGRATIONS_FILE
+        )
     )
     return ReferenceMigrationCatalog.model_validate(
         parse_setup_yaml(source.read_text(encoding="utf-8"))

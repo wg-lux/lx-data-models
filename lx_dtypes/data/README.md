@@ -1,31 +1,61 @@
 # Packaged definitions
 
-Maintained by the lx-dtypes maintainers. The structural contract is documented in
-[Structure of a valid lx-dtypes package](../../docs/guides/dtypes-package-structure.md).
-The machine-readable inventory is [definitions.yml](definitions.yml).
-Its `resource_contracts` section identifies the parser and selection boundary for
-each category. A study document configures research populations and analyses; a
-report template configures clinical capture and report output. Selecting either
-must not implicitly select or import the other. Concept-only terminology packages
-are valid packages and are not expected to contain a report template.
-Its `source_provenance` section identifies the authority and applicability of each
-current module's sources. File-level citations narrow guideline attribution to the
-records they describe; local and synthetic definitions are explicitly distinguished
-from guideline adaptations. English display labels translate the authored German
-labels without changing clinical identifiers or rules.
+## Folder layout
 
-- **`study_metadata/`** contains portable study documents. `research.yml` uses
-  `StudySetupDefinition`: datasets, cohorts and study eligibility metadata belong
-  here. Validate it with `parse_study_setup_yaml`; do not pass it to the KB loader.
-- **`terminology/`** contains versioned knowledge-base packages: concepts, units,
-  classifications, examinations and reference catalogues.
-  Each package selects its records through `config.yaml`. Module identity is its
-  declared name and version, independent of the enclosing directory.
-- **`report_templates/`** contains report templates, sections, report-finding
-  references and reporting validators. These packages depend on terminology;
-  they must not define findings, classifications, choices or other concepts.
-- **`catalog.json`** selects published knowledge-base releases and records their
-  integrity digests and reviewed `package_kind`. Historical releases remain under `terminology/versions/`.
+```text
+data/
+├── README.md, structure.yml   Guide and context manifest
+├── definitions.yml            Inventory of every manifest and sidecar (documents, imports nothing)
+├── catalog.json               Published releases, digests and package kinds
+├── terminology/               Clinical concepts and host reference catalogues (KB packages)
+│   └── versions/              Retained release bytes; never edit
+├── report_templates/          Reporting packages over terminology dependencies
+├── study_metadata/            Portable study setup documents (datasets, cohorts, analyses)
+├── vocabularies/              Host form choices and import suggestions (not KB records)
+│   ├── study/                 Study vocabulary baseline, one file per domain
+│   │   ├── patient_documents.yml
+│   │   ├── cohort_rules.yml
+│   │   ├── statistical_analysis.yml
+│   │   └── table_import_options.yml
+│   └── table_import_vocabulary.yml
+├── migrations/
+│   └── reference_migrations.yml   Reviewed reference-row changes per target release
+└── video_masks/               Processor-specific video mask geometry
+```
+
+Only `config.yaml` manifests select knowledge-base records. Everything under
+`vocabularies/` and `migrations/` is read by a dedicated loader named in the
+file's first line.
+
+## Which YAML should I edit?
+
+Start with the change you want. The first comment in each standalone file
+identifies its purpose, contract and loader. Both `.yml` and `.yaml` occur in
+packages. The filename extension alone cannot tell you what gets loaded.
+
+| Change | Source | How it loads |
+| --- | --- | --- |
+| Translate a dropdown or limit choices for a study | [Study vocabulary baseline](vocabularies/study/), one file per domain. Put local edits in a [deployment or cohort override](../../docs/guides/study-metadata.md#study-vocabulary). | `load_study_vocabulary` merges the fragments in a fixed order, then applies overrides by group and stored identifier. |
+| Define a cohort, its eligibility or its analyses | [Study setup example](study_metadata/research.yml) and [ColoReg protocol](study_metadata/coloreg_resection.yml) | `parse_study_setup_yaml` validates a portable document with datasets and cohorts. |
+| Suggest spreadsheet headers or source values | [Import suggestions](vocabularies/table_import_vocabulary.yml) | `load_table_import_vocabulary` can include terms from a selected knowledge base. The importer reviews the mapping. |
+| Reconcile an existing reference row with a new release | [Migration rules](migrations/reference_migrations.yml) | `load_reference_migrations` reads reviewed changes for a target release. |
+| Define findings, classification choices, units or host reference records | [Terminology packages](terminology/), including the [EndoReg reference manifest](terminology/endoreg_reference/config.yaml) | `DataLoader` follows each `config.yaml` and its dependencies. The host explicitly provisions database rows. |
+| Arrange report sections or validate a finding in a template | [Report packages](report_templates/) | The manifest selects reporting records that reference terminology packages. |
+
+For example, to change the German wording of a draft histology report, keep
+`histology_draft` and override its `de` label. To add a new histology
+classification, author a versioned clinical definition. See
+[where each dropdown gets its values](../../docs/guides/study-metadata.md#where-dropdown-values-come-from).
+
+## How to read the inventory
+
+The lx-dtypes maintainers track the [package structure](../../docs/guides/dtypes-package-structure.md)
+in [definitions.yml](definitions.yml). Use `resource_contracts` for the main
+document families, `sidecars` for files with dedicated readers and
+`source_provenance` for clinical sources and their scope. The inventory
+documents ownership. Adding a path there does not import it.
+[catalog.json](catalog.json) records published releases, digests and package
+kinds. Retained releases under `terminology/versions/` must keep their original bytes.
 
 Executable numeric rules are terminology contracts, even when authored for a
 particular study. Report templates are a separate authoring layer. Host reference catalogues such as workforce
@@ -53,7 +83,11 @@ Former `data/<package>/` paths are now `data/terminology/<package>/`.
 The former `data/terminology/config.yaml` aggregator is now
 `data/terminology/DGVS_Terminology/config.yaml`; its existing child packages retain
 their paths. `data/study_setup/research.yml` is now
-`data/study_metadata/research.yml`. Update filesystem/resource consumers to these
+`data/study_metadata/research.yml`. In 0.9.0, `data/study_vocabulary.yml` was
+split into `data/vocabularies/study/<domain>.yml`,
+`data/table_import_vocabulary.yml` moved to `data/vocabularies/`, and
+`data/reference_migrations.yml` moved to `data/migrations/`. Their loader
+functions and merged results are unchanged. Update filesystem/resource consumers to these
 paths. Public Python imports remain unchanged. Existing registry copies are not
 moved automatically.
 

@@ -15,6 +15,9 @@ boundaries:
 - Keep application service orchestration outside shared models
 - Preserve raw video identity across processing and transfer
 entrypoints:
+- name: Study form vocabulary
+  file: interface/study_vocabulary.py
+  purpose: Validate deployment and study edits against shared localized choices and protected defaults.
 - name: Process evidence
   file: contracts/process_evidence.py
   purpose: Versioned process hierarchies, measurements, code bindings and release validation

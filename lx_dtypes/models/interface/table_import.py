@@ -21,7 +21,7 @@ def load_table_import_vocabulary(
     knowledge_base: "KnowledgeBase | None" = None,
 ) -> TableImportVocabulary:
     """Expand authored labels only from the caller's selected knowledge base."""
-    path = package_data_root() / "table_import_vocabulary.yml"
+    path = package_data_root() / "vocabularies" / "table_import_vocabulary.yml"
     vocabulary = TableImportVocabulary.model_validate(
         yaml.safe_load(path.read_text(encoding="utf-8"))
     )

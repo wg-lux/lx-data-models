@@ -64,7 +64,7 @@ def test_current_definitions_load_and_have_no_unclassified_yaml() -> None:
         for p in (root / category).rglob("*")
         if p.suffix in {".yaml", ".yml"} and "versions" not in p.relative_to(root).parts
     }
-    # Root-level sidecars such as table_import_vocabulary.yml are outside KB categories.
+    assert not selected & sidecars
     assert current_yaml == selected | set(manifests) | {
         p
         for p in sidecars
@@ -72,6 +72,34 @@ def test_current_definitions_load_and_have_no_unclassified_yaml() -> None:
         and "versions" not in p.relative_to(root).parts
     }
     assert not list(root.rglob("*.csv"))
+
+
+def test_standalone_yaml_identifies_its_contract_and_loader() -> None:
+    root = package_data_root()
+    inventory = yaml.safe_load((root / "definitions.yml").read_text())
+    # The root holds only the inventory; host-facing YAML lives in its own folder.
+    assert {
+        path.name for path in root.iterdir() if path.suffix in {".yaml", ".yml"}
+    } == {"definitions.yml", "structure.yml"}
+    host_folders = ("vocabularies", "migrations")
+    standalone = {
+        root / item["path"]: item
+        for item in inventory["sidecars"]
+        if Path(item["path"]).parts[0] in host_folders
+    }
+    assert set(standalone) == {
+        path
+        for folder in host_folders
+        for path in (root / folder).rglob("*")
+        if path.suffix in {".yaml", ".yml"}
+    }
+    for path, entry in standalone.items():
+        loader = entry["loader"].rsplit(".", 1)[-1]
+        assert (
+            path.read_text()
+            .splitlines()[0]
+            .endswith(f" | {entry['contract']} | {loader}")
+        ), path
 
 
 def test_study_documents_are_separate_and_validate() -> None:
@@ -88,7 +116,11 @@ def test_study_documents_are_separate_and_validate() -> None:
     paths = {root / item["path"] for item in inventory["study_metadata"]}
     assert paths == set((root / "study_metadata").glob("*.yml"))
     for path in paths:
-        setup = parse_study_setup_yaml(path.read_text())
+        raw = path.read_text()
+        assert raw.startswith(
+            "# Study setup | StudySetupDefinition | parse_study_setup_yaml\n"
+        )
+        setup = parse_study_setup_yaml(raw)
         assert setup.cohorts
     assert not list((root / "study_metadata").rglob("config.yaml"))
 

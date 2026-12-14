@@ -11,6 +11,9 @@ boundaries:
 - Use temporary directories for generated artifacts
 - Do not expose fixtures as public package dependencies or include patient data
 entrypoints:
+- name: Study form vocabulary
+  file: unit/lx_dtypes/models/interface/test_study_vocabulary.py
+  purpose: Verify defaults, storage contracts, localized display and study overrides.
 - name: Reporting contracts
   file: unit/lx_dtypes/models/contracts/test_process_evidence.py
   purpose: Verify code releases, measurement and hierarchy integrity, ledger persistence and rule compilation

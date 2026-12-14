@@ -174,6 +174,21 @@ The version argument is optional only for the active module. `load_module_kb(mod
 
 The root fallback only selects a storage directory. It does not silently replace a missing registry, unknown version, or invalid bundle with package data.
 
+## Review a managed selection
+
+A Django host that configures `LX_DTYPES_HOST_MODELS_MODULE` supplies
+`require_terminology_review(module, version)` in that module. The shared service
+calls it on a change of active identity under the registry writer lock, after
+checking the expected revision and loading the candidate. A missing hook or
+a `ValueError` leaves the active registry, caches and selection callbacks
+untouched and reports HTTP 409. A pending review belongs to the host. Once
+approved, retry selection against the current registry revision. Approval
+alone never switches the active release.
+
+Explicitly constructed `TerminologyService` instances accept a
+`review_selection` callback. Use the shared service in managed hosts so
+selection consistently observes the host approval policy.
+
 ## Resolve a module directory for the report builder
 
 Use the central path resolver when an operation genuinely needs a filesystem directory:

@@ -7,6 +7,7 @@ summary: Versioned terminology resolution, registry lifecycle, and host-configur
 responsibilities:
 - Resolve exact knowledge-base identities and dependency closures
 - Validate registration, uploads, and source provenance
+- Require configured host approval before changing the active registry identity
 - Reuse the shared package archive boundary and authoring gate for uploaded packages
 - Report each bundle's declared package_kind, or null when unclassified, without changing selection
 boundaries:

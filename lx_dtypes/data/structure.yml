@@ -32,6 +32,15 @@ entrypoints:
 - name: Catalog
   file: catalog.json
   purpose: Published release identities, digests and reviewed package kinds
+- name: Study vocabulary baseline
+  file: vocabularies/study/patient_documents.yml
+  purpose: First of the domain fragments merged by load_study_vocabulary; see STUDY_VOCABULARY_FRAGMENTS
+- name: Table import suggestions
+  file: vocabularies/table_import_vocabulary.yml
+  purpose: Header aliases and exact value suggestions reviewed by the importing host
+- name: Reference migrations
+  file: migrations/reference_migrations.yml
+  purpose: Reviewed field changes for migrating host reference rows into an exact target release
 dependencies:
   internal:
   - ../models
@@ -49,8 +58,8 @@ tests:
 files:
 - report_templates/report_medications
 - report_templates/report_electrosurgery
-- table_import_vocabulary.yml
-- reference_migrations.yml
+- vocabularies
+- migrations
 - terminology
 - report_templates
 - study_metadata

@@ -1,0 +1,42 @@
+# Cohort rule choices | StudyVocabulary | load_study_vocabulary
+# Cohort membership, examination linking and eligibility rule editors.
+# Packaged baseline fragment; load_study_vocabulary merges all fragments in a fixed order.
+# Store value as the identifier. Translate de and en. Local edits belong in a deployment
+# override or study_metadata.vocabulary; see docs/guides/study-metadata.md.
+schema_version: '1.0'
+# Form initialization and protocol defaults must stay selectable.
+required:
+  examination_link: [auto]
+  role: [index]
+  rule_mode: [all]
+  operator: [eq]
+  value_type: [string]
+  boolean: ['true', 'false']
+groups:
+  examination_link:
+    - {value: auto, de: Über Reporting-Fallauflösung bestimmen, en: Resolve from the reporting case}
+    - {value: __manual__, de: Andere ID manuell eingeben, en: Enter another ID manually}
+  role:
+    - {value: index, de: Indexbefund, en: Index finding}
+    - {value: polyp, de: Polyp, en: Polyp}
+    - {value: previous_follow_up, de: Vorherige Kontrolle, en: Previous follow-up}
+    - {value: follow_up, de: Kontrolle, en: Follow-up}
+  rule_mode:
+    - {value: all, de: Alle Bedingungen, en: All conditions}
+    - {value: any, de: Mindestens eine Bedingung, en: At least one condition}
+  operator:
+    - {value: eq, de: gleich, en: equal to}
+    - {value: ne, de: ungleich, en: not equal to}
+    - {value: ge, de: ≥, en: ≥}
+    - {value: gt, de: '>', en: '>'}
+    - {value: le, de: ≤, en: ≤}
+    - {value: lt, de: '<', en: '<'}
+    - {value: in, de: in Auswahl, en: in selection}
+    - {value: present, de: vorhanden, en: present}
+  value_type:
+    - {value: string, de: Auswahl / Text, en: Selection / text}
+    - {value: number, de: Zahl, en: Number}
+    - {value: boolean, de: Wahrheitswert, en: Boolean}
+  boolean:
+    - {value: 'true', de: Ja, en: 'Yes'}
+    - {value: 'false', de: Nein, en: 'No'}

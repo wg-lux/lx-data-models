@@ -1,5 +1,5 @@
+# Study setup | StudySetupDefinition | parse_study_setup_yaml
 # Research definitions only; no patient records or deployment settings.
-# Validate with lx_dtypes.utils.study_setup_yaml.parse_study_setup_yaml.
 # Stable identifiers are independent of editable display names and database IDs.
 schema_version: '1.0'
 definition_id: colorectal_research

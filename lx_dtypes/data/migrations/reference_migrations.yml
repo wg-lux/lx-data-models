@@ -1,3 +1,4 @@
+# Reference reconciliation | ReferenceMigrationCatalog | load_reference_migrations
 # Reviewed migrations of existing host reference rows into a target package.
 # Contract: lx_dtypes.models.contracts.reference_migration.ReferenceMigrationCatalog
 #
