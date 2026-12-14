@@ -38,10 +38,12 @@ entrypoints:
 - name: Package workflow
   file: packages.py
   purpose: Create, build, import, export, load, and validate packages through the core KB and ledger contracts;
-    write and verify lx-package.json, audit package-kind dependencies and install verified channel bytes
+    write and verify lx-package.json, audit package-kind dependencies, resolve one shipped release per
+    dependency for explicit opt-in checks and install verified channel bytes
 - name: Package starter CLI
   file: scripts/package.py
-  purpose: Create synthetic terminology or study starters, check package folders, and export uploadable ZIPs
+  purpose: Create synthetic terminology or study starters, check package folders, and export uploadable ZIPs;
+    resolve dependencies with --input-dir or --shipped and include shipped releases with --bundle-shipped
 - name: Legacy package kind migration
   file: package_kinds.py
   purpose: Shared record-based infer_legacy_package_kind rule over a package's own and composed modules

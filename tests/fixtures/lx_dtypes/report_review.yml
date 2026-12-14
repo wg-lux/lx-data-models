@@ -1,0 +1,17 @@
+# Synthetic documentation checks only. These are not clinical protocols.
+- examination: radiology_ultrasound
+  concept:
+    concept_id: radiology.image_quality
+    label: Image quality recorded
+    applicability_status: required
+    evidence_path: [patient_findings]
+    finding_selector: {finding_name: image, classification_name: quality}
+    allowed_values: [adequate, limited]
+- examination: pathology_histology
+  concept:
+    concept_id: pathology.specimen_site
+    label: Specimen site recorded
+    applicability_status: required
+    evidence_path: [patient_findings]
+    finding_selector: {finding_name: specimen, classification_name: site}
+    allowed_values: [site_a, site_b]

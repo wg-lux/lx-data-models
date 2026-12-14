@@ -28,6 +28,11 @@ ReportConceptValidationStatus = Literal[
 ]
 
 
+_ReviewAction = Literal[
+    "check_applicability", "request_entry", "review_value", "resolve_evidence"
+]
+
+
 class ReportConceptCoverageIdentity(FrozenContractModel):
     """Immutable identity of the module and template that produced coverage."""
 
@@ -95,6 +100,23 @@ class ReportConceptCoverageItem(FrozenContractModel):
     evidence_paths: tuple[tuple[str, ...], ...] = ()
     guideline_citations: tuple[str, ...] = ()
 
+    @property
+    def review_action(self) -> _ReviewAction | None:
+        """Suggest a documentation step without inferring an answer."""
+        if self.applicability.status == "not_applicable":
+            return None
+        if self.applicability.status == "unknown":
+            return "check_applicability"
+        if self.validation_status == "present":
+            return None
+        if self.applicability.status == "conditional":
+            return "check_applicability"
+        if self.validation_status == "missing":
+            return "request_entry"
+        if self.validation_status == "invalid":
+            return "review_value"
+        return "resolve_evidence"
+
     @model_validator(mode="after")
     def validate_status(self) -> ReportConceptCoverageItem:
         """Require ``undetermined`` validation for not-applicable concepts."""
@@ -117,6 +139,26 @@ class ReportConceptCoverage(FrozenContractModel):
     identity: ReportConceptCoverageIdentity
     provenance: ReportConceptCoverageProvenance
     concepts: tuple[ReportConceptCoverageItem, ...] = ()
+
+    @model_validator(mode="after")
+    def unique_concepts(self) -> ReportConceptCoverage:
+        if len({item.concept_id for item in self.concepts}) != len(self.concepts):
+            raise ValueError("duplicate concept_id in report coverage")
+        return self
+
+    def review_items(
+        self,
+        *,
+        expected_identity: ReportConceptCoverageIdentity,
+        expected_evidence_digest: str,
+    ) -> tuple[ReportConceptCoverageItem, ...]:
+        """Return open documentation items in template order for the current draft."""
+        self.validate_compatibility(expected_identity)
+        if self.provenance.evidence_digest != expected_evidence_digest:
+            raise ValueError("report coverage evidence digest does not match the draft")
+        if not self.concepts:
+            raise ValueError("report review requires coverage concepts")
+        return tuple(item for item in self.concepts if item.review_action is not None)
 
     def validate_compatibility(
         self, expected_identity: ReportConceptCoverageIdentity

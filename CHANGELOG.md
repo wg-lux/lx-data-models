@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Study authors can assign tags to findings with `StudySetupDefinition.finding_tags`.
+  On hosts that support tag assignments, the findings catalog returns
+  `tag_assignments` with each tag's name and source.
+- The examination ledger and persistence contract accept optional
+  `PExamination.process_evidence` for versioned process evidence.
+  The `report_rules` module defines the shared validator condition for report rules.
+- Examination records and report submissions support standalone
+  `patient_interventions`.
+- `lx-dtypes-package export --bundle-shipped` includes resolved shipped
+  dependencies in the installation ZIP. `--shipped` only validates them.
+- The minimum supported Pydantic version is now 2.12.
+
+- ColoReg 0.3.1 adds versioned snare label mappings for resection review.
+  The v2 contract can suggest segment labels from an explicit classification
+  or intervention. Earlier releases and study pins remain unchanged.
+- `load_knowledge_base`, `TerminologyService` and `lx-dtypes-kb-registry` now
+  find the registry with one shared rule
+  (`lx_dtypes.models.interface.registry_location`). The order is: the Django
+  `LX_DTYPES_KB_REGISTRY` setting, then Django `TERMINOLOGY_ROOT`, then the
+  `LX_DTYPES_KB_REGISTRY` environment variable. A versioned
+  `load_knowledge_base` call now reads the registry configured through
+  `TERMINOLOGY_ROOT`. With no configuration, it reads the per-user default
+  registry once `hydrate_shipped_terminology()` has provisioned it. Previously
+  both cases raised `KnowledgeBaseRegistryError`. Unversioned loads still use
+  shipped data unless a registry is explicitly configured. **Behavior change:**
+  in a Django process with `TERMINOLOGY_ROOT`, the resolver and the registry
+  command now ignore the environment variable, as the service already did. A
+  relative `LX_DTYPES_KB_REGISTRY` environment value is now rejected with
+  `ImproperlyConfigured`.
+
 ## [0.8.2]
 
 ### Removed

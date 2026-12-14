@@ -187,8 +187,10 @@ backend resolves that exact registry entry, verifies the loaded artifact
 identity, and rejects package-owned sources. Blank modules never normalize to
 `report_template_examples`.
 
-Versioned resolver calls require either `LX_DTYPES_KB_REGISTRY` or explicit
-`input_dirs`. They never fall back to installed package data roots. Unversioned
+Versioned resolver calls require a registry or explicit `input_dirs`: the
+configured registry (`LX_DTYPES_KB_REGISTRY` or `TERMINOLOGY_ROOT`, see
+[registry location](terminology.md#choose-the-storage-directory)) or an already
+provisioned per-user default. They never fall back to installed package data roots. Unversioned
 library loading remains available for explicit local authoring and test code,
 but is not used by the versioned Django reporting contract.
 

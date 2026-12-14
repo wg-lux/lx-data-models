@@ -7,6 +7,9 @@ from lx_dtypes.factories import str_unknown_factory
 from lx_dtypes.models.base.app_base_model.pydantic.KnowledgebaseBaseModel import (
     KnowledgebaseBaseModel,
 )
+from lx_dtypes.models.contracts.report_rules import (
+    FindingsValidatorComparatorLiteral,
+)
 from lx_dtypes.models.knowledge_base.validators.FindingsValidatorDataDict import (
     FindingsValidatorConditionDataDict,
     FindingsValidatorDataDict,
@@ -114,18 +117,6 @@ def _normalize_value_with_alias(
         )
     allowed = ", ".join(valid_values)
     raise ValueError(f"Unsupported {field_name} '{raw_value}'. Allowed: {allowed}")
-
-
-FindingsValidatorComparatorLiteral = Literal[
-    "eq",
-    "ne",
-    "gt",
-    "gte",
-    "lt",
-    "lte",
-    "in",
-    "not_in",
-]
 
 
 class FindingsValidatorConditionClause(DtypesModel):

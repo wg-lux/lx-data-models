@@ -134,6 +134,10 @@ def _validator_results(validation: Mapping[str, Any]) -> dict[str, Mapping[str, 
                 raise ValueError(
                     f"Validator response contains duplicate validator '{name}'."
                 )
+            if not isinstance(result.get("ok"), bool):
+                raise ValueError(  # noqa: TRY004 - malformed contract value
+                    f"Validator '{name}' requires a boolean ok result."
+                )
             results[name] = result
     return results
 
@@ -186,7 +190,7 @@ def _concept_status_and_evidence(
     validators: Mapping[str, Mapping[str, object]],
 ) -> tuple[ReportConceptValidationStatus, tuple[tuple[str, ...], ...]]:
     validator_states = (
-        None if result is None else result.get("ok") is not False
+        None if result is None else result["ok"] is True
         for name in concept.validator_names
         for result in (validators.get(name),)
     )
@@ -228,6 +232,13 @@ def build_report_concept_coverage(
     template_version = _require_text(
         template_export.get("version"), field="template version"
     )
+    if validation.get("template_name", template_name) != template_name:
+        raise ValueError("Validator results belong to a different report template.")
+    if (
+        template_export.get("examination", p_examination.examination)
+        != p_examination.examination
+    ):
+        raise ValueError("Report template does not match the examination.")
     concepts = _coerce_coverage_concepts(template_export)
     payload = cast(Mapping[str, Any], p_examination.model_dump(mode="json"))
     validators = _validator_results(validation)

@@ -128,17 +128,64 @@ from lx_dtypes import load_knowledge_base
 from lx_dtypes.evaluation import assess_examination
 
 kb = load_knowledge_base("report_template_examples")
+payload = {
+    "patient": "synthetic_patient",
+    "examination": "star_upper_gi_endoscopy",
+    **kb.config.knowledge_base_identity.model_dump(),
+}
 report = assess_examination(
-    kb,
-    {
-        "patient": "synthetic_patient",
-        "examination": "star_upper_gi_endoscopy",
-        **kb.config.knowledge_base_identity.model_dump(),
-    },
-    template_name="star_upper_gi_main",
+    kb, payload, template_name="star_upper_gi_main", language="en"
 )
-print(report.model_dump(mode="json"))
+print(report.ok, report.study_evaluated)
+for issue in report.issues:
+    print(issue.code, issue.level, issue.message)
 ```
+
+Messages are German unless you pass `language="en"`; see
+[message language](#advisory-validation-language). The output is:
+
+```text
+False True
+failed_finding_validator_dependency error Examination validator 'Basisangaben zur Gastroskopie vorhanden' depends on failing findings validator 'Pathologische Ösophagusschleimhaut dokumentiert'.
+finding_not_present error Please document the finding 'Esophageal mucosal abnormality'.
+```
+
+This failure is expected. The payload is valid, so the template rules ran
+(`study_evaluated` is `True`). The `star_upper_gi_main` template requires the
+esophageal mucosa finding, and the payload records no findings. The second issue
+is the missing finding. The first issue is a consequence of it: the template's
+examination validator depends on the failing finding check. Validator names come
+from the knowledge base and appear in German where it defines no English name.
+
+To fix it, record the finding in `patient_findings`. Each entry is a ledger
+`PFinding`. Take the canonical finding name from the knowledge base instead of
+the display name in the message:
+
+```python
+missing = next(i for i in report.issues if i.code == "finding_not_present")
+finding_name = kb.findings_validator[missing.validator_name].finding
+print(finding_name)
+
+payload["patient_findings"] = [
+    {"finding": finding_name, "patient_examination": "synthetic_examination"}
+]
+report = assess_examination(
+    kb, payload, template_name="star_upper_gi_main", language="en"
+)
+print(report.ok, report.study_evaluated)
+for issue in report.issues:
+    print(issue.code, issue.level, issue.message)
+```
+
+```text
+star_upper_gi_mucosa_esophagus_abnormal
+True True
+```
+
+Both errors are resolved, and there are no further issues. This template only
+checks that the finding exists. Other templates may also require
+classifications. For a finding with classification choices, see the
+[runtime validator payload](report-template-infrastructure.md#runtime-validator-payload-shape).
 
 `lx_dtypes.validation` remains a compatibility re-export of the same functions.
 
@@ -160,6 +207,8 @@ Reports have a versioned shape (`schema_version="1.0"`) and ordered issues with
 Consumers branch on codes, display messages, and use paths to identify contract
 fields. `ok` means no error-level findings; warnings remain visible. It is not
 authorization to persist or a statement of clinical correctness.
+
+(advisory-validation-language)=
 
 Both `validate_contract()` and `assess_examination()` accept a keyword-only
 `language="de"` or `language="en"`. They use the shared default from
@@ -389,7 +438,37 @@ Import verifies readable sheets against the canonical representation and
 rejects formulas or edited projections. This workbook is a lossless exchange
 format, not a second editable ledger.
 
-For existing or edited research spreadsheets, use the separate, existing
+### From report annotations to Excel in LX-Annotate
+
+1. Finalize the structured report and link its examination to a dataset in the
+   saved cohort. A draft or a phrase in free text alone supplies no structured
+   observation.
+2. In the study protocol, choose the preferred report author profession and
+   save. For each examination the host prefers the latest eligible finalized
+   report by that profession, then another eligible finalized report, then the
+   saved examination record. Leaving the preference empty selects examination
+   records directly.
+3. In step 5, capture the cohort and review the counts by source. Capture again
+   after changing reports. Download the **whole study** workbook, which can
+   include other cohorts and earlier captures. Store it as protected research data.
+4. Join `Observations` to `Collections` by `record_uuid`. Keep `finding_uuid` to
+   distinguish repeated findings. When reports supplied records, use the same
+   `record_uuid` in `Report sources` to check the report version and profession.
+   A report can have several source documents.
+
+### Mapping an existing spreadsheet
+
+For a first migration, save a cohort with an exact terminology requirement.
+Select table import, the package and center, then choose the file. In the mapping
+assistant, select the worksheet and header row, review suggested columns, and
+map local values to the package identifiers. Use a stable row identifier.
+Save the mapping, validate, and compare the eligible examination count with the
+expected population before importing. Validation rolls back its trial writes.
+Reuse the mapping for subsequent files with the same layout. An unchanged LX
+exchange workbook has its own import action and requires accessible matching
+patient and examination identities.
+
+For existing or edited research spreadsheets, use the
 `TableMapping` contract in `lx_dtypes.models.contracts.table_import`. Explicit
 column names and `values` mappings translate local wording to exact-version
 concept identifiers. A classification may use the original column shorthand,

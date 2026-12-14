@@ -108,8 +108,9 @@ virtual-environment, or Nix-store wheel path:
 ### Startup bootstrap and migration
 
 - Before Django starts, the deployment runs `lx-dtypes-kb-registry bootstrap`.
-- The CLI requires `--registry` or `LX_DTYPES_KB_REGISTRY` and fails closed when
-  neither is configured.
+- The CLI requires `--registry` or explicit configuration (`LX_DTYPES_KB_REGISTRY`,
+  or a Django `TERMINOLOGY_ROOT`) and fails closed when none is configured. It
+  never falls back to the per-user default registry.
 - If the configured registry file is missing, empty, or has no active selection,
   bootstrap registers packaged provider descriptors and activates the
   configured/default packaged identity.
@@ -638,14 +639,14 @@ Source limitations and interpretation decisions are explicit:
 This is terminology and reporting support; it does not establish clinical
 approval or downstream host persistence of every new field.
 
-## Related Guides
-
-- [Terminology releases](terminology-releases.md): versioning, integrity errors and `scripts/kb_catalog.py`
-- [KB YAML linting](kb-yaml-linting.md)
-- [Terminology](terminology.md)
-- [Structure of a valid lx-dtypes package](dtypes-package-structure.md)
-
 ## Dataset and live-cohort setup templates
+
+A study setup (`StudySetupDefinition`) is a standalone YAML document that
+defines the image/video datasets and saved live cohorts of one research project.
+It is not a knowledge-base record: it only references exact `module@version`
+concepts from installed packages. See
+[Study documents at a glance](study-metadata.md#study-documents-at-a-glance)
+for how it relates to study presets, exchange bundles, and deployment setups.
 
 The packaged [`research.yml`](../../lx_dtypes/data/study_metadata/research.yml)
 defines image/video datasets and saved live cohort definitions. It is a separate
@@ -689,6 +690,81 @@ Validation does not provision database rows. Authorized dry-run/import, immutabl
 owner-scoped provenance and concurrency protection are separate host requirements
 tracked in the feature YAML; this parser does not provide those operations.
 
-
 For numeric variable configuration, hypothesis tests and regression in saved study
 setup, see [Configured study inference](study-inference.md).
+
+### Setup digest and analysis digest
+
+The **setup digest** is the `content_sha256` property of a parsed
+`StudySetupDefinition`. It is a SHA-256 hash, written as 64 lowercase
+hexadecimal characters, of the document's canonical JSON form: the validated
+model serialized with sorted keys and no extra whitespace.
+
+- YAML comments, formatting, key order and the
+  [authoring shorthands](study-metadata.md#authoring-shorthands) do not change
+  the digest. Any change to content does, including a display name.
+- Empty optional blocks are dropped before hashing: an absent or empty
+  `finding_tags`, and, in each cohort's `study_metadata`, empty
+  `analysis_definitions`, `text_extraction`, `classification_text_extraction`
+  and `label_presentation`. A document imported before these fields existed
+  therefore keeps its original digest.
+
+Hosts use the setup digest as the identity of the imported content. The import
+result (`StudySetupImportResult`) reports it. endoreg-db stores it on an
+immutable import receipt, one per owner, `definition_id` and
+`definition_version`, and rejects a receipt whose definition no longer hashes
+to the recorded digest. Changed content therefore needs a new
+`definition_version`.
+
+The **analysis digest** identifies one statistical analysis, not a whole setup.
+`lx_dtypes.stats.evaluate_study_dataset` returns it as `analysis_digest` in its
+result: `sha256:` followed by the SHA-256 hash of the canonical JSON of the
+`StudyAnalysisDefinition` that was evaluated. A result can thus be traced back
+to the exact analysis configuration that produced it. See
+[Dataset study statistics](cross-layer-validation.md#dataset-study-statistics).
+
+`content_sha256` names three different digests in this project. Check which
+document you are reading:
+
+| Where | What it hashes |
+| --- | --- |
+| Terminology release catalog | The YAML files of one packaged release. See [Terminology releases](terminology-releases.md#concepts). |
+| Deployment setup v2 | The complete resolved package dependency closure, produced by planning. See [Deployment setup v2](dtypes-package-structure.md#deployment-setup-v2). |
+| `StudySetupDefinition` | The setup document's own canonical content, as described above. |
+
+### Finding tags for study setup
+
+Put reusable search terms in the terminology finding’s `tags` list. Use
+`finding_tags` in a portable study setup for additional assignments to findings
+already installed on the host. There is no need to repeat package tags here.
+The mapping sits alongside `datasets` and `cohorts`. Each canonical finding
+name maps to a nonempty list of unique tags of up to 100 characters each.
+Omitting the mapping and writing `finding_tags: {}` give the same
+[setup digest](#setup-digest-and-analysis-digest).
+
+```yaml
+finding_tags:
+  hip_replacement_surgery: [study_history]
+```
+
+The host checks finding names and vocabulary permissions during validation
+and dry runs. Import records these assignments as system-supplied study
+configuration. Replaying the same version preserves existing assignments.
+
+For example, the `lx_findings/former_events/surgery.yaml` terminology records
+already supply `event`. Register a new package version when changing those records.
+
+During clinical reference import, the host links those names to its shared
+finding vocabulary with source `system`. Authorized users can add an association
+with source `human` to the same finding, including for a tag already supplied
+by the system. The first human assignment retains its author. These are
+definition-level labels. Training an NER model on text spans also requires
+example text, offsets, and reviewed entity labels.
+
+## Related Guides
+
+- [Terminology releases](terminology-releases.md): versioning, integrity errors and `scripts/kb_catalog.py`
+- [KB YAML linting](kb-yaml-linting.md)
+- [Terminology](terminology.md)
+- [Structure of a valid lx-dtypes package](dtypes-package-structure.md)
+- [Study documents and shared study metadata](study-metadata.md): study documents at a glance

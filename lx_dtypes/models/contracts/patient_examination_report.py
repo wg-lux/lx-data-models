@@ -6,6 +6,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict, cast
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from lx_dtypes.models.contracts.dtypes_record_persistence import InterventionNames
 from lx_dtypes.models.model import DtypesModel
 
 from .json_types import JsonNull, JsonValue
@@ -36,6 +37,7 @@ class PatientExaminationReportSubmissionData(TypedDict):
     editor_payload: ReportJsonObject
     patient_data: ReportJsonObject
     indications: list[ReportJsonObject]
+    patient_interventions: NotRequired[list[str]]
     findings: list[ReportJsonObject]
     history_limit: int
     report_id: NotRequired[int]
@@ -249,6 +251,7 @@ class PatientExaminationReportSubmissionPayload(DtypesModel):
     rendered_text: str = ""
     editor_payload: ReportJsonObject = Field(default_factory=dict)
     patient_data: ReportJsonObject = Field(default_factory=dict)
+    patient_interventions: InterventionNames = Field(default_factory=list)
     indications: list[ReportJsonObject] = Field(default_factory=list)
     findings: list[ReportJsonObject] = Field(default_factory=list)
     source_document_ids: list[Annotated[int, Field(strict=True, gt=0)]] | None = None
@@ -428,10 +431,10 @@ def report_json_safe_dict(payload: Mapping[str, JsonValue]) -> ReportJsonObject:
 def dump_report_submission_payload(
     payload: PatientExaminationReportSubmissionPayload,
 ) -> PatientExaminationReportSubmissionData:
-    return cast(
-        PatientExaminationReportSubmissionData,
-        payload.model_dump(mode="python", exclude_none=True),
-    )
+    data = payload.model_dump(mode="python", exclude_none=True)
+    if "patient_interventions" not in payload.model_fields_set:
+        data.pop("patient_interventions")
+    return cast(PatientExaminationReportSubmissionData, data)
 
 
 def dump_make_report_payload(

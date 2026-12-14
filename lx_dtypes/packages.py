@@ -14,7 +14,9 @@ import yaml
 
 from lx_dtypes.evaluation import assess_examination
 from lx_dtypes.knowledge_bases import (
+    PackagedKnowledgeBase,
     PackagedKnowledgeBaseResourceError,
+    get_packaged_knowledge_base,
     list_packaged_knowledge_bases,
 )
 from lx_dtypes.language import DEFAULT_LANGUAGE, LanguageCode, validate_language
@@ -150,6 +152,71 @@ def load_package(
     return result.knowledge_base
 
 
+def packaged_dependency_input_dirs(config_path: Path) -> tuple[Path, ...]:
+    """Return the shipped release folders that satisfy a package's dependencies.
+
+    Walks ``depends_on`` and ``modules`` from ``config_path`` and selects exactly
+    one shipped release per module: the catalog default, or the exact version a
+    study preset in this package names in ``terminology_requirements``. A pinned
+    version that lx-dtypes does not ship raises ``ValueError``. A retained
+    (non-default) release contributes the self-contained release tree it was
+    published with. Modules lx-dtypes does not ship are left to other input
+    folders. The order is deterministic: dependency declaration order.
+    """
+    config_path = config_path.resolve()
+    config = KnowledgeBaseConfig.from_yaml_file(config_path)
+    shipped: dict[str, list[PackagedKnowledgeBase]] = {}
+    for descriptor in list_packaged_knowledge_bases():
+        shipped.setdefault(descriptor.module_name, []).append(descriptor)
+
+    pins: dict[str, str] = {}
+    own = KnowledgeBase.create_from_config(config, warn_concepts=False)
+    for preset in sorted(own.study_preset.values(), key=lambda item: item.name):
+        for requirement in preset.study_metadata.terminology_requirements:
+            pinned = pins.setdefault(requirement.module, requirement.version)
+            if pinned != requirement.version:
+                raise ValueError(
+                    f"terminology_requirements name {requirement.module} at both "
+                    f"{pinned} and {requirement.version}; a package check resolves "
+                    "exactly one release per module."
+                )
+    for module_name, version in sorted(pins.items()):
+        releases = shipped.get(module_name)
+        if releases is not None and version not in {r.version for r in releases}:
+            available = ", ".join(sorted(r.version for r in releases))
+            raise ValueError(
+                f"terminology_requirements pin {module_name}@{version}, which "
+                f"this lx-dtypes does not ship (shipped: {available}). Pin a "
+                "shipped version, or pass the release folder with --input-dir "
+                "instead of --shipped."
+            )
+
+    selected: set[str] = set()
+    directories: list[Path] = []
+    pending = [*config.depends_on, *config.modules]
+    while pending:
+        module_name = pending.pop(0)
+        if module_name in selected or module_name not in shipped:
+            continue
+        selected.add(module_name)
+        descriptor = get_packaged_knowledge_base(module_name, pins.get(module_name))
+        if descriptor.default:
+            resource = descriptor.verified_resource_directory()
+            if not isinstance(resource, Path):
+                raise PackagedKnowledgeBaseResourceError(
+                    "Shipped packages must be installed as filesystem resources."
+                )
+            directory = resource
+            dependency = KnowledgeBaseConfig.from_yaml_file(resource / "config.yaml")
+            pending.extend([*dependency.depends_on, *dependency.modules])
+        else:
+            # A retained release resolves against the tree it was published with.
+            directory = descriptor.installed_data_root()
+        if directory not in directories:
+            directories.append(directory)
+    return tuple(directories)
+
+
 def load_registered_package(
     module_name: str,
     *,
@@ -188,11 +255,13 @@ def build_package(
     files: Mapping[str, str | bytes],
     *,
     config_path: str = "config.yaml",
+    dependency_dirs: Sequence[Path] = (),
 ) -> Path:
     """Build a self-contained authored tree, validating before publishing it.
 
     The mapping includes every dependency. Paths are portable and relative;
-    dependencies outside the staged tree cannot satisfy missing definitions.
+    dependencies outside the staged tree cannot satisfy missing definitions,
+    except those in ``dependency_dirs``, which the caller explicitly provides.
     """
     selected = package_member_path(config_path)
     if selected.name != "config.yaml":
@@ -216,13 +285,19 @@ def build_package(
                 content.encode("utf-8") if isinstance(content, str) else content
             )
         manifest = root.joinpath(*selected.parts)
-        load_package(manifest, input_dirs=[root])
+        load_package(manifest, input_dirs=[root, *dependency_dirs])
         _publish_folder(root, destination)
     return destination.joinpath(*selected.parts)
 
 
-def read_package_archive(archive: Path | BinaryUpload) -> dict[str, bytes]:
-    """Return validated portable files for publication by a host storage adapter."""
+def read_package_archive(
+    archive: Path | BinaryUpload, *, dependency_dirs: Sequence[Path] = ()
+) -> dict[str, bytes]:
+    """Return validated portable files for publication by a host storage adapter.
+
+    ``dependency_dirs`` are explicitly provided dependency folders, as in
+    :func:`build_package`.
+    """
     if isinstance(archive, Path):
         with archive.open("rb") as source:
             files = read_package_zip(source)
@@ -231,7 +306,9 @@ def read_package_archive(archive: Path | BinaryUpload) -> dict[str, bytes]:
     # A present lx-package.json must agree with config.yaml; legacy ZIPs omit it.
     verify_package_manifest(files)
     with TemporaryDirectory(prefix="lx-package-read-") as temporary:
-        build_package(Path(temporary) / "package", files)
+        build_package(
+            Path(temporary) / "package", files, dependency_dirs=dependency_dirs
+        )
     return files
 
 
@@ -241,7 +318,10 @@ def import_package(archive: Path | BinaryUpload, destination: Path) -> Path:
 
 
 def export_package_files(
-    config_path: Path, *, input_dirs: Sequence[Path] | None = None
+    config_path: Path,
+    *,
+    input_dirs: Sequence[Path] | None = None,
+    provided_dirs: Sequence[Path] = (),
 ) -> dict[str, bytes]:
     """Export a portable, validated ZIP including the complete dependency closure.
 
@@ -251,7 +331,11 @@ def export_package_files(
     ``package_kind``. An existing root ``lx-package.json`` must agree with
     ``config.yaml`` (otherwise ``PackageArchiveError``) and is rewritten in the
     canonical byte form.
+
+    Dependencies below ``provided_dirs`` (also listed in ``input_dirs``) are
+    validated but not bundled: the consumer must provide them itself.
     """
+    provided = tuple(path.resolve() for path in provided_dirs)
     root_config = load_package(config_path, input_dirs=input_dirs).config
     config_path = config_path.resolve()
     configs: set[Path] = set()
@@ -266,6 +350,8 @@ def export_package_files(
     roots: dict[Path, Path] = {config_path.parent: Path()}
     for manifest in sorted(configs, key=lambda path: (len(path.parts), str(path))):
         if any(manifest.is_relative_to(root) for root in roots):
+            continue
+        if any(manifest.is_relative_to(root) for root in provided):
             continue
         config = KnowledgeBaseConfig.from_yaml_file(manifest)
         name = package_member_path(config.name)
@@ -299,7 +385,9 @@ def export_package_files(
             }
         ).to_json_bytes()
     # Check portability and the archive limits through the same import boundary.
-    return read_package_archive(BytesIO(_archive_bytes(files)))
+    return read_package_archive(
+        BytesIO(_archive_bytes(files)), dependency_dirs=provided
+    )
 
 
 def _archive_bytes(files: Mapping[str, bytes]) -> bytes:
@@ -314,17 +402,30 @@ def _archive_bytes(files: Mapping[str, bytes]) -> bytes:
 
 
 def package_archive_bytes(
-    config_path: Path, *, input_dirs: Sequence[Path] | None = None
+    config_path: Path,
+    *,
+    input_dirs: Sequence[Path] | None = None,
+    provided_dirs: Sequence[Path] = (),
 ) -> bytes:
     """Return validated ZIP bytes for a host-owned storage or HTTP adapter."""
-    return _archive_bytes(export_package_files(config_path, input_dirs=input_dirs))
+    return _archive_bytes(
+        export_package_files(
+            config_path, input_dirs=input_dirs, provided_dirs=provided_dirs
+        )
+    )
 
 
 def export_package(
-    config_path: Path, destination: Path, *, input_dirs: Sequence[Path] | None = None
+    config_path: Path,
+    destination: Path,
+    *,
+    input_dirs: Sequence[Path] | None = None,
+    provided_dirs: Sequence[Path] = (),
 ) -> Path:
     """Export a validated portable ZIP, refusing an existing destination."""
-    content = package_archive_bytes(config_path, input_dirs=input_dirs)
+    content = package_archive_bytes(
+        config_path, input_dirs=input_dirs, provided_dirs=provided_dirs
+    )
     destination = destination.absolute()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(prefix=".lx-package-", dir=destination.parent) as target:
@@ -515,6 +616,7 @@ __all__ = [
     "load_package",
     "load_registered_package",
     "package_archive_bytes",
+    "packaged_dependency_input_dirs",
     "read_package_archive",
     "validate_package",
 ]

@@ -15,9 +15,18 @@ boundaries:
 - Keep application service orchestration outside shared models
 - Preserve raw video identity across processing and transfer
 entrypoints:
+- name: Process evidence
+  file: contracts/process_evidence.py
+  purpose: Versioned process hierarchies, measurements, code bindings and release validation
+- name: Report condition
+  file: contracts/report_rules.py
+  purpose: Compile conditional requirements and export the bilingual editor contract
 - name: Reference catalogue dependencies
   file: contracts/reference_catalog_snapshot.py
   purpose: Bind application catalogues to complete pinned terminology snapshots while preserving historical catalogue digests.
+- name: Knowledge-base registry location
+  file: interface/registry_location.py
+  purpose: The one precedence rule that selects registry.json for the resolver, the terminology service and the registry CLI
 - name: Knowledge-base reporting adapter
   file: interface/KnowledgeBaseReporting.py
   purpose: Compile reports, project ledger findings and evaluate runtime rules through the stable KB API

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
@@ -67,20 +66,227 @@ class BoundaryInventory(BaseModel):
     framework_adapters: list[FrameworkAdapter]
 
 
-def _runtime_imports(node: ast.AST) -> Iterator[ast.ImportFrom | ast.Import]:
-    if isinstance(node, ast.If) and (
-        isinstance(node.test, ast.Name)
-        and node.test.id == "TYPE_CHECKING"
-        or isinstance(node.test, ast.Attribute)
-        and node.test.attr == "TYPE_CHECKING"
+_PYDANTIC_BASES = frozenset(
+    {
+        "pydantic.BaseModel",
+        "pydantic.main.BaseModel",
+        "pydantic.RootModel",
+        "pydantic.root_model.RootModel",
+        "pydantic.v1.BaseModel",
+        "pydantic.v1.main.BaseModel",
+    }
+)
+_PYDANTIC_FACTORIES = frozenset({"pydantic.create_model", "pydantic.main.create_model"})
+_PYDANTIC_DATACLASSES = frozenset(
+    {"pydantic.dataclasses.dataclass", "pydantic.dataclasses"}
+)
+# Equivalent spellings are reported under the public name used by the inventory.
+_FRAMEWORK_BASES = {
+    "ninja.Schema": "ninja.Schema",
+    "ninja.schema.Schema": "ninja.Schema",
+    "ninja.ModelSchema": "ninja.ModelSchema",
+    "ninja.orm.ModelSchema": "ninja.ModelSchema",
+    "ninja.orm.metaclass.ModelSchema": "ninja.ModelSchema",
+    "ninja.FilterSchema": "ninja.FilterSchema",
+    "ninja.filter_schema.FilterSchema": "ninja.FilterSchema",
+}
+_EXTRA_ENUMS = frozenset({"pydantic.Extra", "pydantic.config.Extra"})
+_EXTRA_POLICIES = frozenset({"allow", "ignore"})
+_DYNAMIC_IMPORTS = frozenset({"importlib.import_module", "__import__"})
+_SHARED_POLICY_MODULE = "lx_dtypes/models/model.py"
+_CONTRACTS_PREFIX = "lx_dtypes/models/contracts/"
+
+
+def _is_runtime_dependency(module: str) -> bool:
+    return any(
+        module == prefix or module.startswith(prefix + ".")
+        for prefix in _RUNTIME_DEPENDENCIES
+    )
+
+
+def _is_type_checking(test: ast.expr) -> bool:
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+class _ModuleScan(ast.NodeVisitor):
+    """Collect every fact the checks need in one traversal of a module tree.
+
+    Names are resolved after the walk so a binding is honoured wherever it
+    appears in the file, without walking the tree a second time.
+    """
+
+    def __init__(self, package: str) -> None:
+        self.package = package
+        # Runtime bindings win over TYPE_CHECKING-only ones, which describe
+        # what a type checker sees rather than the class actually inherited.
+        self._runtime_bindings: dict[str, str | ast.expr] = {}
+        self._static_bindings: dict[str, str | ast.expr] = {}
+        self.classes: list[ast.ClassDef] = []
+        self.calls: list[tuple[ast.Call, bool]] = []
+        self.runtime_modules: list[str] = []
+        self._runtime = True
+
+    def _bind(self, name: str, target: str | ast.expr) -> None:
+        bindings = self._runtime_bindings if self._runtime else self._static_bindings
+        bindings[name] = target
+
+    def _absolute(self, node: ast.ImportFrom) -> str:
+        if not node.level:
+            return node.module or ""
+        parts = self.package.split(".")
+        return ".".join(
+            parts[: len(parts) - node.level + 1]
+            + ([node.module] if node.module else [])
+        )
+
+    def visit_If(self, node: ast.If) -> None:
+        negated = isinstance(node.test, ast.UnaryOp) and isinstance(
+            node.test.op, ast.Not
+        )
+        test = node.test.operand if isinstance(node.test, ast.UnaryOp) else node.test
+        if not _is_type_checking(test):
+            self.generic_visit(node)
+            return
+        self.visit(node.test)
+        outer = self._runtime
+        for branch, runtime in ((node.body, negated), (node.orelse, not negated)):
+            self._runtime = outer and runtime
+            for child in branch:
+                self.visit(child)
+        self._runtime = outer
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.asname:
+                self._bind(alias.asname, alias.name)
+            else:
+                head = alias.name.split(".", 1)[0]
+                self._bind(head, head)
+            if self._runtime:
+                self.runtime_modules.append(alias.name)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        module = self._absolute(node)
+        for alias in node.names:
+            qualified = f"{module}.{alias.name}" if module else alias.name
+            if alias.name != "*":
+                self._bind(alias.asname or alias.name, qualified)
+            if not self._runtime:
+                continue
+            # Keep the module spelling when it is already a dependency so the
+            # reviewed inventory stays stable; otherwise the imported name may
+            # itself be the dependency (``from lx_dtypes import evaluation``).
+            if _is_runtime_dependency(module) or alias.name == "*":
+                self.runtime_modules.append(module)
+            else:
+                self.runtime_modules.append(qualified)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        if isinstance(node.value, (ast.Name, ast.Attribute)):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    self._bind(target.id, node.value)
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        if isinstance(node.target, ast.Name) and isinstance(
+            node.value, (ast.Name, ast.Attribute)
+        ):
+            self._bind(node.target.id, node.value)
+        self.generic_visit(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.classes.append(node)
+        self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        self.calls.append((node, self._runtime))
+        self.generic_visit(node)
+
+    def qualify(self, expr: ast.expr, seen: frozenset[str] = frozenset()) -> str:
+        """Return the dotted name an expression refers to, or an empty string."""
+        if isinstance(expr, ast.Subscript):
+            return self.qualify(expr.value, seen)
+        if isinstance(expr, ast.Attribute):
+            owner = self.qualify(expr.value, seen)
+            return f"{owner}.{expr.attr}" if owner else ""
+        if not isinstance(expr, ast.Name) or expr.id in seen:
+            return ""
+        target = self._runtime_bindings.get(
+            expr.id, self._static_bindings.get(expr.id, expr.id)
+        )
+        if isinstance(target, str):
+            return target
+        return self.qualify(target, seen | {expr.id})
+
+
+def _extra_policy(scan: _ModuleScan, value: ast.expr) -> str | None:
+    if isinstance(value, ast.Constant) and value.value in _EXTRA_POLICIES:
+        return str(value.value)
+    if (
+        isinstance(value, ast.Attribute)
+        and value.attr in _EXTRA_POLICIES
+        and scan.qualify(value.value) in _EXTRA_ENUMS
     ):
-        for child in node.orelse:
-            yield from _runtime_imports(child)
-        return
-    if isinstance(node, (ast.ImportFrom, ast.Import)):
-        yield node
-    for child in ast.iter_child_nodes(node):
-        yield from _runtime_imports(child)
+        return value.attr
+    return None
+
+
+def _config_options(value: ast.expr) -> list[tuple[str | None, ast.expr]]:
+    if isinstance(value, ast.Call):
+        return [(keyword.arg, keyword.value) for keyword in value.keywords]
+    if isinstance(value, ast.Dict):
+        return [
+            (key.value, item)
+            for key, item in zip(value.keys, value.values, strict=True)
+            if isinstance(key, ast.Constant) and isinstance(key.value, str)
+        ]
+    return []
+
+
+def _assigned(statement: ast.stmt, name: str) -> ast.expr | None:
+    if isinstance(statement, ast.Assign) and any(
+        isinstance(target, ast.Name) and target.id == name
+        for target in statement.targets
+    ):
+        return statement.value
+    if (
+        isinstance(statement, ast.AnnAssign)
+        and isinstance(statement.target, ast.Name)
+        and statement.target.id == name
+    ):
+        return statement.value
+    return None
+
+
+def _class_extra_policies(scan: _ModuleScan, node: ast.ClassDef) -> set[str]:
+    """Extra-field policies from model_config, class keywords or a legacy Config."""
+    options: list[tuple[str | None, ast.expr]] = [
+        (keyword.arg, keyword.value) for keyword in node.keywords
+    ]
+    for item in node.body:
+        config = _assigned(item, "model_config")
+        if config is not None:
+            options.extend(_config_options(config))
+        if isinstance(item, ast.ClassDef) and item.name == "Config":
+            for statement in item.body:
+                legacy = _assigned(statement, "extra")
+                if legacy is not None:
+                    options.append(("extra", legacy))
+    return {
+        policy
+        for name, value in options
+        if name == "extra" and (policy := _extra_policy(scan, value)) is not None
+    }
+
+
+def _constant_string(node: ast.Call) -> str | None:
+    if node.args and isinstance(node.args[0], ast.Constant):
+        value = node.args[0].value
+        return value if isinstance(value, str) else None
+    return None
 
 
 def inventory(
@@ -94,96 +300,52 @@ def inventory(
     frameworks: set[tuple[str, str, str]] = set()
     for path in sorted((root / "lx_dtypes").rglob("*.py")):
         relative = path.relative_to(root).as_posix()
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
-        pydantic_bases = {
-            alias.asname or alias.name
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom) and node.module == "pydantic"
-            for alias in node.names
-            if alias.name in {"BaseModel", "RootModel"}
-        }
-        pydantic_modules = {
-            alias.asname or alias.name
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Import)
-            for alias in node.names
-            if alias.name == "pydantic"
-        }
-        framework_bases = {
-            alias.asname or alias.name: f"{node.module}.{alias.name}"
-            for node in ast.walk(tree)
-            if isinstance(node, ast.ImportFrom) and node.module == "ninja"
-            for alias in node.names
-            if alias.name in {"Schema", "ModelSchema", "FilterSchema"}
-        }
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for base in node.bases:
-                value = base.value if isinstance(base, ast.Subscript) else base
-                direct = isinstance(value, ast.Name) and value.id in pydantic_bases
-                qualified = (
-                    isinstance(value, ast.Attribute)
-                    and value.attr in {"BaseModel", "RootModel"}
-                    and isinstance(value.value, ast.Name)
-                    and value.value.id in pydantic_modules
-                )
-                if (direct or qualified) and relative != "lx_dtypes/models/model.py":
-                    unshared.add(f"{relative}:{node.name}")
-                if isinstance(value, ast.Name) and value.id in framework_bases:
-                    frameworks.add((relative, node.name, framework_bases[value.id]))
-            for item in node.body:
-                if not (
-                    isinstance(item, ast.Assign)
-                    and any(
-                        isinstance(target, ast.Name) and target.id == "model_config"
-                        for target in item.targets
-                    )
-                ):
-                    continue
-                if isinstance(item.value, ast.Call):
-                    options = [
-                        (keyword.arg, keyword.value) for keyword in item.value.keywords
-                    ]
-                elif isinstance(item.value, ast.Dict):
-                    options = [
-                        (key.value, value)
-                        for key, value in zip(
-                            item.value.keys, item.value.values, strict=True
-                        )
-                        if isinstance(key, ast.Constant)
-                    ]
-                else:
-                    continue
-                for name, value in options:
-                    if (
-                        name == "extra"
-                        and isinstance(value, ast.Constant)
-                        and value.value in {"allow", "ignore"}
-                    ):
-                        extras.add((relative, node.name, str(value.value)))
-        if not relative.startswith("lx_dtypes/models/contracts/"):
-            continue
         package = relative.removesuffix(".py").replace("/", ".").rsplit(".", 1)[0]
-        for node in _runtime_imports(tree):
-            if isinstance(node, ast.ImportFrom):
-                if node.level:
-                    parts = package.split(".")
-                    module = ".".join(
-                        parts[: len(parts) - node.level + 1]
-                        + ([node.module] if node.module else [])
-                    )
-                else:
-                    module = node.module or ""
-                modules = [module]
-            else:
-                modules = [alias.name for alias in node.names]
-            for module in modules:
-                if any(
-                    module == prefix or module.startswith(prefix + ".")
-                    for prefix in _RUNTIME_DEPENDENCIES
-                ):
-                    dependencies.add((relative, module))
+        scan = _ModuleScan(package)
+        scan.visit(ast.parse(path.read_text(encoding="utf-8"), filename=relative))
+        shared_module = relative == _SHARED_POLICY_MODULE
+
+        for node in scan.classes:
+            for base in node.bases:
+                qualified = scan.qualify(base)
+                if qualified in _PYDANTIC_BASES and not shared_module:
+                    unshared.add(f"{relative}:{node.name}")
+                if qualified in _FRAMEWORK_BASES:
+                    frameworks.add((relative, node.name, _FRAMEWORK_BASES[qualified]))
+            if not shared_module and any(
+                scan.qualify(
+                    decorator.func if isinstance(decorator, ast.Call) else decorator
+                )
+                in _PYDANTIC_DATACLASSES
+                for decorator in node.decorator_list
+            ):
+                unshared.add(f"{relative}:{node.name}")
+            for policy in _class_extra_policies(scan, node):
+                extras.add((relative, node.name, policy))
+
+        for call, _ in scan.calls:
+            if shared_module or scan.qualify(call.func) not in _PYDANTIC_FACTORIES:
+                continue
+            base = next(
+                (kw.value for kw in call.keywords if kw.arg == "__base__"), None
+            )
+            if base is None or scan.qualify(base) in _PYDANTIC_BASES:
+                name = _constant_string(call) or f"<create_model:{call.lineno}>"
+                unshared.add(f"{relative}:{name}")
+
+        if not relative.startswith(_CONTRACTS_PREFIX):
+            continue
+        modules = list(scan.runtime_modules)
+        modules.extend(
+            module
+            for call, runtime in scan.calls
+            if runtime
+            and scan.qualify(call.func) in _DYNAMIC_IMPORTS
+            and (module := _constant_string(call)) is not None
+        )
+        dependencies.update(
+            (relative, module) for module in modules if _is_runtime_dependency(module)
+        )
     return unshared, extras, dependencies, frameworks
 
 

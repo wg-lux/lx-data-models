@@ -11,6 +11,9 @@ boundaries:
 - Context metadata is not a KB record or package config.yaml
 - Patient data, runtime registries, and generated exports do not belong here
 entrypoints:
+- name: ColoReg annotation mappings
+  file: report_templates/coloreg/annotation_mappings.yml
+  purpose: Exact-version segment and frame evidence rules and report-to-segment review hints.
 - name: migrated information sources
   file: terminology/endoreg_information_sources/config.yaml
   purpose: Terminology ownership for source identities and dates referenced by application records.

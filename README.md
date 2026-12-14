@@ -57,19 +57,34 @@ Use `init my_study --kind study` for a study preset with an example centre.
 The command creates the manifest and assigns the initial version. See the
 [first-package guide](docs/guides/dtypes-package-structure.md#start-here-your-first-study-package)
 for editing and registration.
+To check a package against terminology shipped with lx-dtypes, run
+`lx-dtypes-package check my_study --shipped`.
+For site installation, include the required shipped releases with
+`lx-dtypes-package export my_study my_study.zip --bundle-shipped`.
 
-Validate a study setup without raising for invalid input:
+Validate a study setup without raising for invalid input. A study setup is a
+standalone YAML document that defines the datasets and cohorts of one research
+project; see
+[Dataset and live-cohort setup templates](docs/guides/knowledge-base-authoring.md#dataset-and-live-cohort-setup-templates).
 
 ```python
 from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
 from lx_dtypes.evaluation import validate_contract
 
-result = validate_contract(StudySetupDefinition, {"schema_version": "1.0"})
+result = validate_contract(
+    StudySetupDefinition, {"schema_version": "1.0"}, language="en"
+)
 for issue in result.report.issues:
     print(issue.code, issue.path, issue.message)
+# contract.missing ('definition_id',) A required field is missing.
+# contract.missing ('definition_version',) A required field is missing.
 
 # result.value contains the typed model only when the contract is valid.
 ```
+
+Validation messages are German by default; pass `language="en"` for English.
+Issue codes and paths do not depend on the language. See
+[message language](docs/guides/cross-layer-validation.md#advisory-validation-during-data-capture).
 
 For ledger data, `assess_examination(knowledge_base, payload,
 template_name="...")` checks terminology provenance and applies the selected

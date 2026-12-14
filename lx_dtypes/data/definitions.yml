@@ -637,7 +637,116 @@ terminology:
   required_checks:
   - exact_identity_loading
   - strict_kb_lint
+- manifest: terminology/versions/coloreg/0.3.0/DGVS_Terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/coloreg/config.yaml
+  module: coloreg
+  version: 0.3.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/coloreg_terminology/config.yaml
+  module: coloreg_terminology
+  version: 0.3.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/endoreg_information_sources/config.yaml
+  module: endoreg_information_sources
+  version: 1.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 2.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: terminology/versions/coloreg/0.3.0/report_medications/config.yaml
+  module: report_medications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
 sidecars:
+- path: report_templates/coloreg/annotation_mappings.yml
+  contract: coloreg_annotation_mapping_v2
+  notes: Review hints for the versioned snare label set and individual resection findings.
+  validation: AnnotationFindingMappings and test_coloreg_resection.py.
 - path: table_import_vocabulary.yml
   contract: TableImportVocabulary
   notes: Reviewed table header and exact value suggestions; not KB records or an executable
@@ -722,7 +831,7 @@ report_templates:
   - strict_kb_lint
 - manifest: report_templates/coloreg/config.yaml
   module: coloreg
-  version: 0.3.0
+  version: 0.3.1
   role: current
   required_checks: *id001
 - manifest: report_templates/dgvs_reporting/config.yaml

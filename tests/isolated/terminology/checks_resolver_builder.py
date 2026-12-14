@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from lx_dtypes.django.api import report_template_builder as builder
+from lx_dtypes.models.interface import registry_location
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     clear_knowledge_base_resolver_caches,
@@ -29,7 +30,9 @@ def test_unset_root_uses_default_without_creating_storage(monkeypatch, tmp_path)
     root = tmp_path / "user-data"
     monkeypatch.delenv("LX_DTYPES_KB_REGISTRY", raising=False)
     monkeypatch.setattr(settings, "TERMINOLOGY_ROOT", None)
-    monkeypatch.setattr(central, "user_data_path", lambda *args, **kwargs: root)
+    monkeypatch.setattr(
+        registry_location, "user_data_path", lambda *args, **kwargs: root
+    )
     central.get_terminology_service.cache_clear()
     service = central.get_terminology_service()
     assert service.registry_path == root / "terminology" / "registry.json"

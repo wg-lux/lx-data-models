@@ -3,12 +3,22 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, cast
 
-from pydantic import AliasChoices, ConfigDict, Field
+from pydantic import (
+    AliasChoices,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
 
 from lx_dtypes.language import DEFAULT_LANGUAGE, LanguageCode
 from lx_dtypes.models.model import StrictContractModel
 
+from .dtypes_record_persistence import InterventionNames
 from .json_types import JsonObject
+
+_INTERVENTIONS = TypeAdapter(InterventionNames)
 
 REPORT_DRAFT_SCHEMA_VERSION: Literal["1.0"] = "1.0"
 
@@ -80,7 +90,27 @@ class PatientExaminationReportDraft(StrictContractModel):
     active_report_id: int | None = Field(default=None, gt=0)
     report_text_mode: Literal["generated", "manual"] = "generated"
     rendered_text: str = ""
+    report_ai_model: str | None = Field(default=None, min_length=1, max_length=200)
     payload: JsonObject = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_ai_model(self) -> PatientExaminationReportDraft:
+        # "generated" denotes template rendering. AI output is editable report text.
+        if self.report_ai_model is not None and (
+            self.report_text_mode != "manual" or not self.rendered_text
+        ):
+            raise ValueError("AI attribution requires nonempty editable report text")
+        return self
+
+    @field_validator("payload")
+    @classmethod
+    def validate_interventions(cls, payload: JsonObject) -> JsonObject:
+        if "patient_interventions" not in payload:
+            return payload
+        names = _INTERVENTIONS.validate_python(
+            payload["patient_interventions"], strict=True
+        )
+        return {**payload, "patient_interventions": [*names]}
 
 
 def dump_patient_examination_report_draft(

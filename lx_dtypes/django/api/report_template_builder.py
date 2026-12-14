@@ -7,6 +7,9 @@ from typing import Any, Literal
 import yaml
 from pydantic import ConfigDict, Field, model_validator
 
+from lx_dtypes.models.contracts.report_rules import (
+    ReportTemplateBuilderValidatorCondition,
+)
 from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
 from lx_dtypes.models.knowledge_base.report_template.TemplateReadiness import (
     ReportTemplateLifecycleStatusLiteral,
@@ -14,9 +17,6 @@ from lx_dtypes.models.knowledge_base.report_template.TemplateReadiness import (
 )
 from lx_dtypes.models.knowledge_base.validators.FindingsValidator import (
     FindingsValidatorQuery,
-)
-from lx_dtypes.models.knowledge_base.validators.ValueTypes import (
-    ValidationScalar,
 )
 from lx_dtypes.models.model import DtypesModel
 from lx_dtypes.terminology.terminology_loader import resolve_module_path
@@ -71,14 +71,6 @@ class ReportTemplateBuilderField(DtypesModel):
 class ReportTemplateBuilderClassification(DtypesModel):
     classification: str = Field(min_length=1)
     required: bool = False
-
-
-class ReportTemplateBuilderValidatorCondition(DtypesModel):
-    classification: str = ""
-    comparator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in"] = "eq"
-    value: ValidationScalar | None = None
-    values: list[ValidationScalar] = Field(default_factory=list)
-    then_requires: list[str] = Field(default_factory=list)
 
 
 class ReportTemplateBuilderFindingValidator(DtypesModel):
@@ -386,36 +378,7 @@ def _build_findings_validator_record(
     }
 
     if validator.operator == "condition":
-        if (
-            not validator.condition.values
-            and isinstance(validator.condition.value, str)
-            and not validator.condition.value.strip()
-        ):
-            raise ValueError("Conditional rules require a non-empty comparison value.")
-        then_requires = [
-            {"kind": "classification", "name": classification.strip()}
-            for classification in validator.condition.then_requires
-            if classification.strip()
-        ]
-        record["query"]["condition"] = {
-            "any": [
-                {
-                    "classification": validator.condition.classification.strip(),
-                    "comparator": validator.condition.comparator,
-                    **(
-                        {"values": validator.condition.values}
-                        if validator.condition.comparator in {"in", "not_in"}
-                        and validator.condition.values
-                        else {"value": validator.condition.value}
-                    ),
-                }
-            ],
-            "then_requires": then_requires,
-        }
-        if not then_requires:
-            raise ValueError(
-                "Conditional rules require at least one required classification."
-            )
+        record["query"]["condition"] = validator.condition.to_condition()
 
     FindingsValidatorQuery.model_validate(record["query"])
 

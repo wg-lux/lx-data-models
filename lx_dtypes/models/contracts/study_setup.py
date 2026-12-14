@@ -6,12 +6,13 @@ import json
 from hashlib import sha256
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from lx_dtypes.models.model import StrictContractModel
 
 from .ai_dataset import AIDataSetCreateContract
 from .cohort_definition import CohortDefinitionFields
+from .core_concepts import CoreConceptBase, FindingTagName
 
 DefinitionId = Annotated[
     str, Field(min_length=1, max_length=128, pattern=r"^[a-z][a-z0-9_]*$")
@@ -42,6 +43,15 @@ class StudySetupDefinition(StrictContractModel):
     ]
     datasets: list[StudyDatasetDefinition] = Field(default_factory=list, max_length=500)
     cohorts: list[StudyCohortDefinition] = Field(default_factory=list, max_length=500)
+
+    finding_tags: dict[
+        FindingTagName,
+        Annotated[
+            list[FindingTagName],
+            Field(min_length=1),
+            AfterValidator(CoreConceptBase.validate_tags),
+        ],
+    ] = Field(default_factory=dict, exclude_if=lambda tags: not tags)
 
     @property
     def content_sha256(self) -> str:

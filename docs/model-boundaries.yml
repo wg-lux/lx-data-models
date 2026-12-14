@@ -18,6 +18,20 @@ rules:
     and supplies ORM adapters only on request.
   test_ownership: All executable tests belong under tests/, including isolated API harnesses.
 verification: uv run python scripts/lint_model_boundaries.py
+detection:
+  method: One static AST pass per module, without importing it. Names resolve through import aliases,
+    relative imports and plain or TypeAlias assignments; runtime bindings take precedence over bindings
+    made only under TYPE_CHECKING.
+  pydantic_declarations: Classes inheriting BaseModel or RootModel from pydantic, pydantic.main, pydantic.root_model
+    or pydantic.v1; pydantic.dataclasses.dataclass classes; and create_model calls whose __base__ is
+    absent or a direct Pydantic base. Only lx_dtypes/models/model.py may declare them.
+  extra_field_policies: extra set to allow or ignore by model_config (ConfigDict call, dict literal,
+    plain or annotated assignment), class keyword, legacy inner Config class, or pydantic Extra member.
+  runtime_dependencies: Contract imports outside TYPE_CHECKING-only branches (including function-local
+    imports, the runtime side of `if not TYPE_CHECKING`, imported submodule names such as `from lx_dtypes
+    import evaluation`, and importlib.import_module or __import__ with a constant module name).
+  framework_adapters: ninja Schema, ModelSchema and FilterSchema, reported under their public ninja names
+    whichever module they are imported from.
 extra_field_exceptions:
 - path: lx_dtypes/django/api/report_template_builder.py
   policy: ignore

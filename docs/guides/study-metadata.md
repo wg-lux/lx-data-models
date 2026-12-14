@@ -1,8 +1,29 @@
-# Shared Study Protocol Metadata
+# Study documents and shared study metadata
+
+Start here if you are setting up a study. The first section shows which
+documents describe a study and where each one is explained.
 
 Owner: lx_dtypes maintainers. This guide owns the `StudyMetadata` contract
 (`lx_dtypes.models.contracts.study_metadata.StudyMetadata`): its fields, its
 validation, and how hosts evaluate it.
+
+## Study documents at a glance
+
+Several documents describe a study. The main distinction is between reusable
+terminology and study-specific configuration. Terminology packages own the
+clinical concepts, such as examinations and findings, and are reused by many
+studies. Study presets, setups and cohorts do not define concepts. They only
+*reference* concepts by exact `module@version`, so a study keeps meaning the
+same thing when a newer terminology release appears.
+
+| Document | What it is for | Where it lives | Versioning and terminology pins | Owning guide |
+| --- | --- | --- | --- | --- |
+| `StudyPreset` | Describes how a host sets up a registry study: centres, labels, and the study's terminology. | Record in a `study`-kind package | Versioned with its package (name and version). Lists exact terminology in `study_metadata`; each listed release must be reachable through the package's `depends_on`. | [First study package](dtypes-package-structure.md#start-here-your-first-study-package), [Package kinds](package-kinds.md) |
+| `StudyMetadata` (`study_metadata`) | Shared protocol details: participating centres, age groups, inclusion criteria, label display, and analyses. | Block inside a preset, a saved cohort, or a setup cohort; never on its own | Versioned with the document that contains it. `terminology_requirements` names exact `module` and `version`. | This page: [Fields](#fields) |
+| `StudySetupDefinition` | Defines the image/video datasets and saved live cohorts of one research project. | Standalone YAML document | `definition_version` identifies the revision, and the setup digest identifies its content. Each cohort pins terminology through its `study_metadata`. | [Dataset and live-cohort setup templates](knowledge-base-authoring.md#dataset-and-live-cohort-setup-templates) |
+| `StudyExchangeBundle` | Moves study evidence between hubs or into an Excel workbook: definitions, collected observations, and assessments. | Exchange payload (canonical JSON or workbook) | Contains current and historical definitions and the exact package snapshots they were evaluated with. | [Study exchange](cross-layer-validation.md#study-exchange-and-researcher-spreadsheets) |
+| Deployment setup v2 | Chooses one host site's centre and its approved packages. Owned by the host (endoreg-db). | Standalone YAML document for the host | `schema_version: '2.0'`; exact `module` and `version` for each package, optionally pinned by a dependency-closure digest. | [Deployment setup v2](dtypes-package-structure.md#deployment-setup-v2) |
+| Configured study inference | Statistical tests and regression for a saved cohort. | `analysis_definitions` inside `study_metadata` | Versioned with the containing setup; each analysis names an exact `module` and `version` that must also appear in `terminology_requirements`. Results carry an analysis digest. | [Configured study inference](study-inference.md) |
 
 ## Where metadata is used
 
@@ -36,11 +57,28 @@ Each inclusion-criterion concept reference has the fields `module`, `version`,
 name a declared terminology requirement, and duplicate references are
 rejected.
 
+## Resolving terminology references
+
+Parsing setup YAML checks the declared package identities without loading a
+registry. Package lint resolves a preset against its declared dependencies.
+A [study exchange bundle](cross-layer-validation.md#study-exchange-and-researcher-spreadsheets)
+performs the same concept checks for current cohorts and for historical cohort
+definitions (the definitions as they were when data was collected, which may
+differ from the cohort as edited today), using the included package snapshots.
+A name in another version or a different concept category cannot satisfy a
+reference.
+
+A text extraction rule must target a finding declared in the same version
+as an inclusion concept or analysis unit. For a classification rule, the
+classification and its selected choice must both exist in that package or its
+dependencies, and the choice must belong to the classification.
+
 ## Authoring shorthands
 
 The parser accepts three shorthands. Serialization always emits the canonical
 long form, so a shorthand document and its long-form equivalent have the same
-`content_sha256` and analysis digest. You can always write the long form.
+[setup digest and analysis digest](knowledge-base-authoring.md#setup-digest-and-analysis-digest)
+(`content_sha256` and `analysis_digest`). You can always write the long form.
 
 | Shorthand | Canonical meaning |
 | --- | --- |

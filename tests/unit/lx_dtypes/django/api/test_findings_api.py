@@ -19,7 +19,6 @@ try:
     FindingClassification = host_models.FindingClassification
     FindingClassificationChoice = host_models.FindingClassificationChoice
     Gender = host_models.Gender
-    Indication = host_models.Indication
     Patient = host_models.Patient
     PatientExamination = host_models.PatientExamination
 except (ModuleNotFoundError, RuntimeError, AttributeError):  # pragma: no cover
@@ -50,8 +49,8 @@ def _create_patient_examination(examination: Any) -> Any:
     )
 
 
-def _create_exam_graph() -> tuple[Any, Any, Any, Any]:
-    examination = Examination.objects.create(name="colonoscopy")
+def _create_exam_graph(**labels: str) -> tuple[Any, Any, Any, Any]:
+    examination = Examination.objects.create(name="colonoscopy", **labels)
     finding = Finding.objects.create(name="colon_polyp")
     examination.findings.add(finding)
     classification = FindingClassification.objects.create(
@@ -131,32 +130,32 @@ def _mock_kb_lookup(module_name: str, version: str | None = None) -> dict[str, A
 
 
 def _create_exam_graph_with_indication() -> tuple[Any, Any, Any, Any, Any]:
-    examination = Examination.objects.create(
-        name="colonoscopy",
-        name_de="Koloskopie",
-        name_en="Colonoscopy",
+    if not hasattr(host_models, "Indication"):
+        pytest.skip("This host does not expose Indication.")
+    examination, finding, classification, choice_small = _create_exam_graph(
+        name_de="Koloskopie", name_en="Colonoscopy"
     )
-    finding = Finding.objects.create(name="colon_polyp")
-    examination.findings.add(finding)
-    classification = FindingClassification.objects.create(
-        name="size_classification",
-        description="Size category",
-    )
-    choice_small = FindingClassificationChoice.objects.create(
-        name="small_polyp",
-        description="small",
-        subcategories={},
-        numerical_descriptors={},
-    )
-    classification.choices.add(choice_small)
-    finding.finding_classifications.add(classification)
-    indication = Indication.objects.create(
+    indication = host_models.Indication.objects.create(
         name="screening",
         name_de="Vorsorge",
         name_en="Screening",
     )
     examination.indications.add(indication)
     return examination, finding, classification, choice_small, indication
+
+
+def test_finding_details_batch_related_queries(django_assert_num_queries: Any) -> None:
+    _, finding, classification, choice = _create_exam_graph()
+    other = Finding.objects.create(name="second_finding")
+    other.finding_classifications.add(classification)
+    rows = [finding, other]
+    with django_assert_num_queries(3):
+        findings_routes._prefetch_finding_details(rows)
+        results = [findings_routes._serialize_finding(row) for row in rows]
+    assert [row["classifications"][0]["choices"][0]["id"] for row in results] == [
+        choice.id,
+        choice.id,
+    ]
 
 
 def test_base_api_findings_read_endpoints_shape() -> None:

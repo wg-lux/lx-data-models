@@ -16,9 +16,10 @@ def default_data_roots() -> tuple[Path, ...]:
     """Return only the immutable data shipped in the installed package.
 
     Runtime deployments that need another knowledge-base version must resolve it
-    explicitly through ``LX_DTYPES_KB_REGISTRY``. Checkout-relative and settings-
-    based overlays made the effective clinical terminology depend on process
-    working directory and are intentionally unsupported.
+    through a registry; see :mod:`lx_dtypes.models.interface.registry_location`
+    for how its location is chosen. Checkout-relative and settings-based data
+    overlays made the effective clinical terminology depend on process working
+    directory and are intentionally unsupported.
     """
 
     return (package_data_root(),)

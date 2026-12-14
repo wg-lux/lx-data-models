@@ -13,9 +13,10 @@ to the topic you need.
 | 1. Understand the model | [Data-model concept map](guides/data-model-concept-map.md) | How terminology, patient records, and reports fit together. Start at Level 0. |
 | 2. Run a small example | [Project README](https://github.com/wg-lux/lx-data-models/blob/main/README.md) | Follow the quick start to load a shipped knowledge base and inspect validation findings. |
 | 3. Try package authoring | [Your first study package](guides/dtypes-package-structure.md#start-here-your-first-study-package) | Copy, inspect, and register a synthetic YAML package. |
-| 4. Choose an integration | [Validation](guides/cross-layer-validation.md), [Django](guides/django-host-integration.md), or [FHIR](guides/fhir-lxdm-mapping-diagrams.md) | Apply the models in a host application. |
+| 4. Choose an integration | [Validation](guides/cross-layer-validation.md#advisory-validation-during-data-capture), [Django](guides/django-host-integration.md), or [FHIR](guides/fhir-lxdm-mapping-diagrams.md) | Apply the models in a host application. |
 | 5. Contribute what you learn | [Contributing](https://github.com/wg-lux/lx-data-models/blob/main/CONTRIBUTING.md) | Report a confusing step, improve an example, or prepare a code change. |
 
+To set up a study (presets, cohorts, datasets, or data exchange), start with [study documents at a glance](guides/study-metadata.md#study-documents-at-a-glance).
 For terminology work, continue with [knowledge-base authoring](guides/knowledge-base-authoring.md).
 Before changing shipped terminology, read [terminology releases](guides/terminology-releases.md).
 For reporting, use [report-template authoring](guides/report-template-authoring.md).

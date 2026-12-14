@@ -118,12 +118,21 @@
     },
     {
       "module_name": "coloreg",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "package_kind": "report_templates",
       "medical_field": "gastroenterology",
       "resource_root": "data/report_templates/coloreg",
-      "content_sha256": "95b4035aa26d6c5eb573449a525ac21f05c37502d535c15d91b68cec4ae138ba",
+      "content_sha256": "6b4eaf2f622469801bfc4a696c2051b96f9e26e12c50af6f71a947e328af0b61",
       "default": true
+    },
+    {
+      "module_name": "coloreg",
+      "version": "0.3.0",
+      "package_kind": "report_templates",
+      "medical_field": "gastroenterology",
+      "resource_root": "data/terminology/versions/coloreg/0.3.0/coloreg",
+      "content_sha256": "95b4035aa26d6c5eb573449a525ac21f05c37502d535c15d91b68cec4ae138ba",
+      "default": false
     },
     {
       "module_name": "coloreg_terminology",

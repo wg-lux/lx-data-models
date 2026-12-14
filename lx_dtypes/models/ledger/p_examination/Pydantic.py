@@ -7,6 +7,8 @@ from lx_dtypes.factories.typed_lists import list_of_str_factory
 from lx_dtypes.models.base.app_base_model.pydantic.LedgerBaseModel import (
     LedgerBaseModel,
 )
+from lx_dtypes.models.contracts.dtypes_record_persistence import InterventionNames
+from lx_dtypes.models.contracts.process_evidence import ProcessEvidence
 from lx_dtypes.models.ledger.p_finding.Pydantic import PFinding
 from lx_dtypes.models.ledger.p_finding_classification_choice.Pydantic import (
     PFindingClassificationChoice,
@@ -36,8 +38,14 @@ class PExamination(LedgerBaseModel[PExaminationDataDict]):
     date: AwareDatetime | None = None
     examination: str = Field(min_length=1)
     knowledge_base_module: str | None = Field(default=None, min_length=1)
+    process_evidence: ProcessEvidence | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     knowledge_base_version: str | None = Field(default=None, min_length=1)
     patient_findings: list[PFinding] = Field(default_factory=list)
+    patient_interventions: InterventionNames = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     patient_indications: list[PIndication] = Field(default_factory=list)
 
     @classmethod
@@ -184,8 +192,14 @@ class SerializedPExamination(LedgerBaseModel[SerializedPExaminationDataDict]):
     date: AwareDatetime | None = None
     examination: str = Field(min_length=1)
     knowledge_base_module: str | None = Field(default=None, min_length=1)
+    process_evidence: ProcessEvidence | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     knowledge_base_version: str | None = Field(default=None, min_length=1)
     patient_findings: str = ""
+    patient_interventions: InterventionNames = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     patient_indications: str = ""
 
     @classmethod

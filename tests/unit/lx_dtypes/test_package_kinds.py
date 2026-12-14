@@ -63,6 +63,7 @@ REVIEWED_KINDS = {
     ("coloreg", "0.1.0"): "report_templates",
     ("coloreg", "0.2.0"): "report_templates",
     ("coloreg", "0.3.0"): "report_templates",
+    ("coloreg", "0.3.1"): "report_templates",
     ("mst_3_0", "3.0.0"): "report_templates",
     ("star_upper_gi", "0.1.2"): "report_templates",
     ("star_upper_gi", "0.1.1.post1"): "report_templates",

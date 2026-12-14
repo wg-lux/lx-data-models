@@ -39,7 +39,7 @@ contracts:
   doc: guides/dates-and-times.md
 - name: Configured study inference
   doc: guides/study-inference.md
-- name: Shared study protocol metadata
+- name: Study documents and shared study metadata
   doc: guides/study-metadata.md
 - name: ColoReg resection study specification
   doc: guides/coloreg-resection-study.md

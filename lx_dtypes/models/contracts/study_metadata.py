@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, NotRequired, Self, TypedDict, cast
+from collections.abc import Iterator, Mapping
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Literal,
+    NamedTuple,
+    NotRequired,
+    Protocol,
+    Self,
+    TypedDict,
+    cast,
+)
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -17,6 +28,9 @@ from .study_label_presentation import (
     StudyLabelPresentation,
     StudyLabelPresentationDataDict,
 )
+
+if TYPE_CHECKING:
+    from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
 
 
 class StudyMetadataModel(StrictContractModel):
@@ -236,6 +250,77 @@ class StudyMetadata(StudyMetadataModel):
         return self
 
 
+class _OwnedRecord(Protocol):
+    @property
+    def kb_module_name(self) -> str: ...
+
+
+class StudyTerminologyScope(NamedTuple):
+    knowledge_base: KnowledgeBase
+    owners: frozenset[str]
+
+    def owns(self, record: _OwnedRecord | None) -> bool:
+        return record is not None and record.kb_module_name in self.owners
+
+
+def study_reference_errors(
+    metadata: StudyMetadata,
+    packages: Mapping[tuple[str, str], StudyTerminologyScope],
+) -> Iterator[str]:
+    """Resolve references within each pinned package and its dependencies.
+
+    Callers report missing packages separately. A composed KB may also contain
+    unrelated records, so restrict each lookup to the supplied module owners.
+    """
+
+    def missing(label: str, module: str, version: str, name: str) -> str:
+        return (
+            f"names {label} {name!r}, which "
+            f"{module}@{version} and its dependencies do not define"
+        )
+
+    for criterion in metadata.inclusion_criteria:
+        for concept in criterion.concepts:
+            package = packages.get((concept.module, concept.version))
+            if package is None:
+                continue
+            kb = package.knowledge_base
+            records = kb.examination if concept.kind == "examination" else kb.finding
+            if not package.owns(records.get(concept.name)):
+                yield missing(
+                    concept.kind, concept.module, concept.version, concept.name
+                )
+    for analysis in metadata.analysis_definitions:
+        package = packages.get((analysis.module, analysis.version))
+        if package is not None and not package.owns(
+            package.knowledge_base.finding.get(analysis.unit_finding)
+        ):
+            yield missing(
+                "analysis unit finding",
+                analysis.module,
+                analysis.version,
+                analysis.unit_finding,
+            )
+
+    # StudyMetadata already binds every extraction finding to a concept or unit above.
+    for rule in metadata.classification_text_extraction:
+        package = packages.get((rule.module, rule.version))
+        if package is None:
+            continue
+        kb = package.knowledge_base
+        classification = kb.classification.get(rule.classification)
+        if classification is None or not package.owns(classification):
+            yield missing(
+                "classification", rule.module, rule.version, rule.classification
+            )
+            continue
+        choices = classification.classification_choices
+        if rule.choice not in ([choices] if isinstance(choices, str) else choices):
+            yield f"names choice {rule.choice!r}, which is not a choice of classification {rule.classification!r}"
+        elif not package.owns(kb.classification_choice.get(rule.choice)):
+            yield missing("choice", rule.module, rule.version, rule.choice)
+
+
 class ParticipatingCenterDataDict(TypedDict):
     center_key: str
     name: str
@@ -265,7 +350,7 @@ class StudyInclusionCriterionDataDict(TypedDict):
 
 class StudyFindingTextRuleDataDict(StudyTerminologyRequirementDataDict):
     finding: str
-    presence: Literal["present", "absent", "uncertain"]
+    presence: FindingPresence
     pattern: list[JsonObject]
 
 

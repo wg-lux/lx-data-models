@@ -33,15 +33,33 @@ print(kb.config.source_file)
 
 ## Choose the storage directory
 
-The runtime directory is selected in this order:
+The registry file is selected by one rule. The low-level resolver
+(`load_knowledge_base`), `TerminologyService` and the `lx-dtypes-kb-registry`
+command all use it (`lx_dtypes.models.interface.registry_location`). The first
+match wins:
 
-| Configuration | Behaviour |
+| Configuration | Registry file |
 | --- | --- |
-| A `path` argument to `hydrate_shipped_terminology(path)` | Use that directory for this hydration call. |
-| A non-`None` Django `TERMINOLOGY_ROOT` setting | Use the application-configured directory. |
-| No configured root, or a value of `None` | Use `platformdirs.user_data_path("lx-dtypes", appauthor=False, ensure_exists=False) / "terminology"`. |
+| A `path` argument to `hydrate_shipped_terminology(path)` | `<path>/registry.json`, for this hydration call only |
+| Django setting `LX_DTYPES_KB_REGISTRY` | That file |
+| Django setting `TERMINOLOGY_ROOT` | `<TERMINOLOGY_ROOT>/registry.json` |
+| Environment variable `LX_DTYPES_KB_REGISTRY` | That file |
+| Nothing configured | The per-user default, `platformdirs.user_data_path("lx-dtypes", appauthor=False, ensure_exists=False) / "terminology" / "registry.json"` |
 
-The standalone default requires no terminology-specific environment variable. Django does not need a `TERMINOLOGY_ROOT` setting merely to select this default; a configured application can override it.
+A Django setting always wins over the environment variable, so an inherited
+shell variable cannot redirect a configured host. The standalone default needs
+no environment variable.
+
+The per-user default is a storage location, not a configuration:
+
+- `TerminologyService` and `hydrate_shipped_terminology()` use it directly.
+- A versioned `load_knowledge_base(module, version=...)` call reads it only
+  if it already exists, and never creates it. Without it the call fails and
+  names the default path.
+- An unversioned `load_knowledge_base(module)` call still reads shipped data
+  unless a registry is *explicitly* configured. Then it requires a version.
+- `lx-dtypes-kb-registry` requires `--registry` or explicit configuration, so
+  an operator command always names the registry it changes.
 
 For a hosted application, set the directory in Django settings before initializing the API or obtaining the service:
 

@@ -7,6 +7,10 @@ from uuid import NAMESPACE_URL, uuid5
 import pytest
 
 from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
+from lx_dtypes.models.contracts.dtypes_record_persistence import (
+    DtypesRecordFindingPayload,
+)
+from lx_dtypes.models.contracts.finding_review import AnnotationFindingMappings
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
@@ -26,7 +30,7 @@ from lx_dtypes.models.ledger.p_finding_classification_choice_descriptor import (
 )
 from lx_dtypes.models.ledger.p_finding_classifications import PFindingClassifications
 from lx_dtypes.stats.study import validate_study_analysis
-from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+from lx_dtypes.utils.study_setup_yaml import parse_setup_yaml, parse_study_setup_yaml
 
 
 @pytest.fixture(scope="module")
@@ -307,7 +311,7 @@ def test_previous_release_matches_localized_digest_and_preserves_template() -> N
     )
     assert old_kb.report_template["coloreg_colonoscopy"].version == "1.0.0"
     assert "coloreg_polyp_resection" not in old_kb.finding
-    assert get_packaged_knowledge_base("coloreg").version == "0.3.0"
+    assert get_packaged_knowledge_base("coloreg").version == "0.3.1"
 
 
 @pytest.mark.parametrize(
@@ -339,3 +343,97 @@ def test_complication_trigger_requires_positive_event_on_same_lesion(
     assert evaluate_findings_validator_runtime(rule, reported_findings=[occurrence])[
         "ok"
     ]
+
+
+@pytest.fixture(scope="module")
+def rules() -> AnnotationFindingMappings:
+    release = get_packaged_knowledge_base("coloreg", "0.3.1")
+    raw = (
+        release.verified_resource_directory() / "annotation_mappings.yml"
+    ).read_text()
+    rules = AnnotationFindingMappings.model_validate(parse_setup_yaml(raw))
+    assert (rules.knowledge_base_module, rules.knowledge_base_version) == (
+        release.module_name,
+        release.version,
+    )
+    assert rules.labelset_version == 1
+    return rules
+
+
+def test_mapping_targets_match_the_report_package(
+    rules: AnnotationFindingMappings,
+) -> None:
+    kb = DataLoader().load_knowledge_base("coloreg")
+    for rule in rules.mappings:
+        target = kb.finding[rule.finding_name]
+        assert rule.classification and rule.classification in target.classifications
+        assert rule.intervention_name and rule.intervention_name in target.interventions
+        assert set(rule.choices) <= set(
+            kb.classification[rule.classification].classification_choices
+        )
+    intervention = DtypesRecordFindingPayload.model_validate(
+        {
+            "finding": "coloreg_polyp_resection",
+            "patient_examination": "colonoscopy",
+            "patient_finding_interventions": [
+                {
+                    "patient_finding": "lesion",
+                    "patient_finding_interventions": [
+                        {
+                            "patient_finding_interventions": "group",
+                            "intervention": "endoscopy_cold_snare_resection_generic",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    assert rules.segment_labels(intervention) == ["cold_snare"]
+    with pytest.raises(ValueError, match="labelset version"):
+        AnnotationFindingMappings.model_validate(
+            rules.model_dump(exclude={"labelset_version"})
+        )
+
+
+@pytest.mark.parametrize(
+    ("choice", "labels"),
+    [
+        ("cold", ["cold_snare"]),
+        ("diathermic", ["hot_snare"]),
+        ("both", ["cold_snare", "hot_snare"]),
+        ("unknown", []),
+        ("not_used", []),
+    ],
+)
+def test_review_labels_for_one_resection(
+    rules: AnnotationFindingMappings, choice: str, labels: list[str]
+) -> None:
+    finding = DtypesRecordFindingPayload.model_validate(
+        {
+            "finding": "coloreg_polyp_resection",
+            "patient_examination": "colonoscopy",
+            "patient_finding_classifications": [
+                {
+                    "patient_finding": "lesion",
+                    "patient_finding_classification_choices": [
+                        {
+                            "classification": "coloreg_snare_type",
+                            "classification_choice": f"coloreg_snare_{choice}",
+                            "patient_finding_classifications": "group",
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    assert rules.segment_labels(finding) == labels
+    assert (
+        rules.segment_labels(finding.model_copy(update={"finding": "colon_polyp"}))
+        == []
+    )
+    assert (
+        rules.segment_labels(
+            finding.model_copy(update={"patient_finding_classifications": []})
+        )
+        == []
+    )

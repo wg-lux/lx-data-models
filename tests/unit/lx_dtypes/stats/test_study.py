@@ -363,8 +363,9 @@ def test_shipped_coloreg_r0_plan_evaluates_linked_polyp_size() -> None:
 
     import yaml
 
+    from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
     from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
-    from lx_dtypes.packages import load_package
+    from lx_dtypes.models.interface.DataLoader import DataLoader
 
     setup = StudySetupDefinition.model_validate(
         yaml.safe_load(
@@ -374,7 +375,10 @@ def test_shipped_coloreg_r0_plan_evaluates_linked_polyp_size() -> None:
     definition = next(
         cohort for cohort in setup.cohorts if cohort.definition_id == "coloreg_r0"
     ).study_metadata.analysis_definitions[0]
-    kb = load_package(Path("lx_dtypes/data/report_templates/coloreg/config.yaml"))
+    release = get_packaged_knowledge_base(definition.module, definition.version)
+    kb = DataLoader(input_dirs=[release.installed_data_root()]).load_knowledge_base(
+        definition.module
+    )
     record = observation(1)
     record.examination = "colonoscopy"
     record.knowledge_base_module = "coloreg"

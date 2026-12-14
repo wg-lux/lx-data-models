@@ -168,7 +168,7 @@ def test_coloreg_package_preserves_aliased_reference_metadata() -> None:
 @pytest.mark.parametrize(
     "module,version",
     [
-        ("coloreg", "0.3.0"),
+        ("coloreg", "0.3.1"),
         ("dgvs_reporting", "0.2.0"),
         ("mst_3_0", "3.0.0"),
         ("report_template_examples", "0.1.1"),

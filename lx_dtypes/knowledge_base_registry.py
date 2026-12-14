@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import re
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
@@ -22,6 +21,7 @@ from lx_dtypes.knowledge_bases import (
     get_packaged_knowledge_base,
     list_packaged_knowledge_bases,
 )
+from lx_dtypes.models.interface.registry_location import explicit_registry_path
 from lx_dtypes.models.interface.remote_data_roots import (
     _atomic_write_file,
     is_remote_data_root,
@@ -231,16 +231,21 @@ def _inputs_digest(
 
 
 def configured_registry_path(value: Path | None = None) -> Path:
-    """Resolve an explicit path or the governed registry environment value."""
+    """Resolve ``--registry`` or the shared explicit registry configuration.
 
-    configured = (
-        str(value)
-        if value is not None
-        else os.environ.get("LX_DTYPES_KB_REGISTRY", "").strip()
-    )
-    if not configured:
-        raise ValueError("--registry or LX_DTYPES_KB_REGISTRY is required")
-    return Path(configured).expanduser().resolve()
+    Without ``value`` this uses the same rule as the runtime resolver and the
+    terminology service (:func:`~lx_dtypes.models.interface.registry_location.explicit_registry_path`).
+    Operator commands never fall back to the per-user default registry.
+    """
+
+    if value is not None:
+        return Path(value).expanduser().resolve()
+    configured = explicit_registry_path()
+    if configured is None:
+        raise ValueError(
+            "--registry, LX_DTYPES_KB_REGISTRY or a Django TERMINOLOGY_ROOT is required"
+        )
+    return configured
 
 
 def read_registry(registry: Path) -> RegistryPayload:

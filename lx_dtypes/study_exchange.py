@@ -1,6 +1,7 @@
 """Lossless, bounded Excel transport for the canonical study exchange bundle."""
 
 import json
+from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 from itertools import zip_longest
@@ -49,27 +50,28 @@ def study_exchange_digest(bundle: StudyExchangeBundle) -> str:
     return sha256(payload.encode()).hexdigest()
 
 
-def _row(sheet: Worksheet, values: list[str | int | float | bool | None]) -> None:
-    if sheet.max_row >= 1_048_576:
-        raise ValueError("study exchange exceeds Excel's row limit")
-    row_number = (
-        sheet.max_row + 1
-        if sheet.max_row > 1 or sheet.cell(1, 1).value is not None
-        else 1
-    )
-    for column, value in enumerate(values, 1):
-        if isinstance(value, str) and len(value.encode("utf-16-le")) // 2 > 32767:
-            raise ValueError("study exchange exceeds Excel's cell limit")
-        cell = cast(Cell, sheet.cell(row=row_number, column=column))
-        cell.value = value
-        if isinstance(value, str):
-            cell.data_type = "s"  # Literal text, including strings beginning with '='.
-
-
 def study_exchange_to_xlsx(bundle: StudyExchangeBundle) -> bytes:
     """Readable projections plus canonical chunks; projections are not import inputs."""
     bundle = parse_study_exchange(bundle)
     workbook = Workbook()
+    # Worksheet.max_row scans all cells. Each sheet here is append-only.
+    rows: Counter[Worksheet] = Counter()
+
+    def _row(sheet: Worksheet, values: list[str | int | float | bool | None]) -> None:
+        rows[sheet] += 1
+        row_number = rows[sheet]
+        if row_number > 1_048_576:
+            raise ValueError("study exchange exceeds Excel's row limit")
+        for column, value in enumerate(values, 1):
+            if isinstance(value, str) and len(value.encode("utf-16-le")) // 2 > 32767:
+                raise ValueError("study exchange exceeds Excel's cell limit")
+            cell = cast(Cell, sheet.cell(row=row_number, column=column))
+            cell.value = value
+            if isinstance(value, str):
+                cell.data_type = (
+                    "s"  # Literal text, including strings beginning with '='.
+                )
+
     sheet = workbook.active
     assert isinstance(sheet, Worksheet)
     sheet.title = "Collections"

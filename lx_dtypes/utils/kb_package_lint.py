@@ -6,7 +6,6 @@ import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 import yaml
 from pydantic import ValidationError
@@ -18,6 +17,10 @@ from lx_dtypes.knowledge_bases import (
 from lx_dtypes.models.contracts.adapters import kb_to_core_concepts_payload
 from lx_dtypes.models.contracts.package_channel import LX_PACKAGE_MANIFEST_FILENAME
 from lx_dtypes.models.contracts.package_kind import PackageKind
+from lx_dtypes.models.contracts.study_metadata import (
+    StudyTerminologyScope,
+    study_reference_errors,
+)
 from lx_dtypes.models.interface.data_roots import module_search_root
 from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.models.interface.KnowledgeBase import (
@@ -405,11 +408,6 @@ def _kind_issues(
     return issues
 
 
-class _OwnedRecord(Protocol):
-    @property
-    def kb_module_name(self) -> str: ...
-
-
 # Packages a study may name in ``terminology_requirements``: both define concepts.
 _STUDY_REQUIREMENT_KINDS = frozenset(
     {PackageKind.terminology, PackageKind.report_templates}
@@ -436,7 +434,7 @@ def _study_reference_issues(
         if preset.kb_module_name not in owners:
             continue
         metadata = preset.study_metadata
-        closures: dict[tuple[str, str], frozenset[str]] = {}
+        packages: dict[tuple[str, str], StudyTerminologyScope] = {}
         for requirement in metadata.terminology_requirements:
             identity = f"{requirement.module}@{requirement.version}"
             config = configs.get(requirement.module)
@@ -454,77 +452,14 @@ def _study_reference_issues(
                     "terminology requirements name terminology or "
                     "report_templates packages"
                 )
-            closures[(requirement.module, requirement.version)] = frozenset(
-                {config.name, *config.modules}
+            packages[(requirement.module, requirement.version)] = StudyTerminologyScope(
+                kb,
+                frozenset({config.name, *config.modules}),
             )
-
-        def unresolved(
-            module: str,
-            version: str,
-            records: Mapping[str, _OwnedRecord],
-            name: str,
-            *,
-            closures: Mapping[tuple[str, str], frozenset[str]] = closures,
-        ) -> bool:
-            closure = closures.get((module, version))
-            if closure is None:
-                return False  # The missing requirement is already reported.
-            record = records.get(name)
-            return record is None or record.kb_module_name not in closure
-
-        def missing(
-            label: str,
-            module: str,
-            version: str,
-            name: str,
-            *,
-            preset_name: str = preset.name,
-        ) -> None:
-            problems.append(
-                f"{preset_name} names {label} {name!r}, which "
-                f"{module}@{version} and its dependencies do not define"
-            )
-
-        for criterion in metadata.inclusion_criteria:
-            for concept in criterion.concepts:
-                records = (
-                    kb.examination if concept.kind == "examination" else kb.finding
-                )
-                if unresolved(concept.module, concept.version, records, concept.name):
-                    missing(concept.kind, concept.module, concept.version, concept.name)
-        for analysis in metadata.analysis_definitions:
-            if unresolved(
-                analysis.module, analysis.version, kb.finding, analysis.unit_finding
-            ):
-                missing(
-                    "analysis unit finding",
-                    analysis.module,
-                    analysis.version,
-                    analysis.unit_finding,
-                )
-        for rule in (
-            *metadata.text_extraction,
-            *metadata.classification_text_extraction,
-        ):
-            if unresolved(rule.module, rule.version, kb.finding, rule.finding):
-                missing(
-                    "text-extraction finding", rule.module, rule.version, rule.finding
-                )
-        for rule in metadata.classification_text_extraction:
-            if unresolved(
-                rule.module, rule.version, kb.classification, rule.classification
-            ):
-                missing(
-                    "classification", rule.module, rule.version, rule.classification
-                )
-                continue
-            classification = kb.classification.get(rule.classification)
-            choices = classification.classification_choices if classification else []
-            if rule.choice not in ([choices] if isinstance(choices, str) else choices):
-                problems.append(
-                    f"{preset.name} names choice {rule.choice!r}, which is not a "
-                    f"choice of classification {rule.classification!r}"
-                )
+        problems.extend(
+            f"{preset.name} {error}"
+            for error in study_reference_errors(metadata, packages)
+        )
     return [
         _config_issue(
             config_path,

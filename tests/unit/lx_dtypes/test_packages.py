@@ -295,6 +295,159 @@ def test_package_cli_reports_invalid_edits_and_preserves_existing_folders(
     assert records.read_text() == "- model: unknown_record\n  name: draft\n"
 
 
+def _study_using(folder: Path, module: str, version: str, examination: str) -> Path:
+    """A starter study that depends on one terminology module at one version."""
+    assert package_cli(["init", str(folder), "--kind", "study"]) == 0
+    config = folder / "config.yaml"
+    config.write_text(
+        config.read_text().replace("depends_on: []", f"depends_on:\n- {module}")
+    )
+    (folder / "data" / "records.yml").write_text(
+        f"""- model: study_preset
+  name: example_study
+  name_de: Beispielstudie
+  name_en: Example study
+  centers:
+  - name: example_center
+  study_metadata:
+    terminology_requirements:
+    - module: {module}
+      version: {version}
+    inclusion_criteria:
+    - name: selected_examinations
+      concepts:
+      - module: {module}
+        version: {version}
+        kind: examination
+        name: {examination}
+"""
+    )
+    return folder
+
+
+def test_package_cli_resolves_shipped_terminology_only_on_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from zipfile import ZipFile
+
+    study = _study_using(
+        tmp_path / "my_study", "lx_examinations", "0.1.0", "colonoscopy"
+    )
+    capsys.readouterr()
+
+    assert package_cli(["check", str(study)]) == 1
+    error = capsys.readouterr().err
+    assert "[module_resolution_error] Module 'lx_examinations'" in error
+    assert "lx_examinations is shipped with lx-dtypes; rerun with --shipped." in error
+
+    assert package_cli(["check", str(study), "--shipped"]) == 0
+    assert "my_study@1.0.0 passed" in capsys.readouterr().out
+
+    archive = tmp_path / "my_study.zip"
+    assert package_cli(["export", str(study), str(archive)]) == 1
+    assert "rerun with --bundle-shipped." in capsys.readouterr().err
+    assert not archive.exists()
+    assert package_cli(["export", str(study), str(archive), "--shipped"]) == 0
+    with ZipFile(archive) as content:
+        # --shipped only validates the external dependencies; it omits them.
+        assert sorted(content.namelist()) == [
+            "config.yaml",
+            "data/records.yml",
+            "lx-package.json",
+        ]
+
+
+@pytest.mark.parametrize("provisioned", [False, True])
+def test_package_cli_bundles_shipped_dependencies_for_site_import(
+    tmp_path: Path, provisioned: bool
+) -> None:
+    import json
+    from zipfile import ZipFile
+
+    import yaml
+
+    study = _study_using(
+        tmp_path / "my_study", "lx_examinations", "0.1.0", "colonoscopy"
+    )
+    archive = tmp_path / "study.zip"
+    assert package_cli(["export", str(study), str(archive), "--bundle-shipped"]) == 0
+
+    with ZipFile(archive) as content:
+        names = set(content.namelist())
+        identity = json.loads(content.read("lx-package.json"))
+        examinations = yaml.safe_load(
+            content.read("dependencies/lx_examinations/config.yaml")
+        )
+    assert {"config.yaml", "data/records.yml", "lx-package.json"} <= names
+    assert (identity["name"], identity["version"], identity["package_kind"]) == (
+        "my_study",
+        "1.0.0",
+        "study",
+    )
+    # The resolved shipped closure travels with the study, one release per module.
+    closure = {"lx_examinations", *examinations["depends_on"]}
+    assert "lx_findings" in closure
+    for module in closure:
+        assert f"dependencies/{module}/config.yaml" in names
+
+    # Hosts validate an uploaded ZIP on its own, even with the releases registered.
+    service = TerminologyService(tmp_path / "site" / "registry.json")
+    if provisioned:
+        service.provision()
+    with archive.open("rb") as stream:
+        imported = service.import_zip(stream).imported
+    assert (imported.module_name, imported.version) == ("my_study", "1.0.0")
+    kb = load_registered_package("my_study", version="1.0.0", service=service)
+    findings = kb.examination["colonoscopy"].findings
+    assert isinstance(findings, list) and findings
+    assert set(findings) <= set(kb.finding)
+
+
+@pytest.mark.parametrize(
+    "args", [["check"], ["export", "study", "out.zip", "--shipped"]]
+)
+def test_package_cli_rejects_invalid_bundle_mode(args: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        package_cli([*args, "--bundle-shipped"])
+    assert exc.value.code == 2
+
+
+def test_package_cli_rejects_a_pinned_release_that_is_not_shipped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    study = _study_using(
+        tmp_path / "my_study", "lx_examinations", "9.9.9", "colonoscopy"
+    )
+    capsys.readouterr()
+
+    assert package_cli(["check", str(study), "--shipped"]) == 1
+    error = capsys.readouterr().err
+    assert "lx_examinations@9.9.9" in error
+    assert "does not ship (shipped: 0.1.0)" in error
+    archive = tmp_path / "study.zip"
+    assert package_cli(["export", str(study), str(archive), "--bundle-shipped"]) == 1
+    assert "lx_examinations@9.9.9" in capsys.readouterr().err
+    assert not archive.exists()
+
+
+def test_package_cli_input_dir_resolves_a_separate_terminology_package(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    terminology = tmp_path / "terminology"
+    assert package_cli(["init", str(terminology / "my_terms")]) == 0
+    study = _study_using(
+        tmp_path / "studies" / "my_study", "my_terms", "1.0.0", "example_examination"
+    )
+    capsys.readouterr()
+
+    assert package_cli(["check", str(study)]) == 1
+    error = capsys.readouterr().err
+    assert "Module 'my_terms'" in error
+    assert "--shipped" not in error
+
+    assert package_cli(["check", str(study), "--input-dir", str(terminology)]) == 0
+
+
 @pytest.mark.parametrize(
     "change,code",
     [

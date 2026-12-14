@@ -146,16 +146,127 @@ validation status, computed at runtime.
 mere existence of a JSON path. Missing units or unresolved synonyms must not
 silently count as valid.
 
-## Units: current limitation
+## Assisted reporting across specialties
 
-The current `PExamination` and `PFinding` persistence models do not yet carry a
-separate, reliable unit for patient finding values. A template must therefore
-not report a unit as satisfied when the unit comes only from knowledge-base
-metadata.
+A host can use the same Python review loop for any template with a coverage
+matrix. Each specialty owns its concept IDs, labels, selectors, value sets and
+approval process. For synthetic radiology and pathology examples, see
+`tests/fixtures/lx_dtypes/report_review.yml`. These fragments exercise the
+coverage builder and have no clinical approval.
 
-Unit safety needs its own versioned contract for value, unit, conversion, and
-permitted tolerance. Until then, such concepts stay `unknown` or block
-approval.
+After each draft edit, revalidate the examination. Keep the active template
+identity and latest evidence digest with that draft revision. When displaying
+a cached response, supply those independently retained values. Copying them
+from the cached response itself would defeat the check.
+
+```python
+from lx_dtypes import ReportConceptCoverage
+
+coverage = ReportConceptCoverage.model_validate_json(coverage_json)
+for item in coverage.review_items(
+    expected_identity=active_template_identity,
+    expected_evidence_digest=current_evidence_digest,
+):
+    print(item.concept_id, item.label, item.review_action, item.evidence_paths)
+```
+
+The method returns the original items in template order. Use the primary
+`evidence_path` when `evidence_paths` is empty. For repeated findings the
+paths identify the evaluated occurrences. An aggregate error does not imply
+that every occurrence failed.
+
+| Action | Suggested host behavior |
+| --- | --- |
+| `request_entry` | Ask for the missing required entry. Never infer a negative answer. |
+| `review_value` | Show the recorded value and associated validation issues for review. |
+| `resolve_evidence` | Check unresolved evidence or a missing validator result before making a claim. |
+| `check_applicability` | Resolve unknown applicability or check the rule for an unresolved conditional concept before requesting data. |
+
+Present concepts with known applicability and explicitly excluded concepts
+produce no prompt. An empty result only means there are no open coverage
+prompts. Show other validator issues separately and retain human sign-off.
+The action is a Python property and adds no fields to the v1 JSON response.
+
+Review rejects empty coverage and stale identity or evidence. Concept IDs
+must be unique. The builder also rejects conflicting examination or template
+names when supplied, and each returned validator must have a boolean `ok`.
+
+## Versioned process evidence and terminology
+
+The workflow supports specialty-defined profiles. The maintained reporting
+content is for GI endoscopy. Examples for other fields exercise the contracts
+only. A profile owner must arrange clinical review of terminology, mappings,
+measurement definitions, applicability rules and templates for each release.
+
+Use `lx_dtypes.models.contracts.process_evidence.ProcessProfile` for the
+host-selected definition. Its system URI and version identify the local
+concept space. Configure allowed parent kinds, coded value sets, measurement
+types and allowed units. A root permits a null parent. The same hierarchy
+can describe a study with series or a specimen with blocks and slides.
+External identifiers are keyed by namespace URI. Hosts must authorize those
+references independently. The contract does not retrieve images or interpret
+staging or laterality.
+
+Use stable template concept IDs in `bindings`. Each equivalent external coding
+has a system URI, exact version and code. Hosts supply an independent release
+index keyed by (system URI, version), with the permitted codes as values.
+Load reviewed releases under the applicable licences. No SNOMED CT, LOINC,
+ICD, RadLex or UCUM distribution is included. Membership checks cannot
+establish clinical equivalence.
+
+`ConceptMap.from_profile(profile, releases)` exports a draft FHIR R4 ConceptMap.
+Use `ConceptMap.model_validate_json(data).import_bindings(profile, concept_ids,
+releases)` to return a new profile with the replacement bindings. Supply
+source IDs from the local catalogue. The supported subset requires versioned
+groups and equivalent targets. Unsupported fields and relationships fail
+validation. Import does not grant approval.
+
+### Measurements and validation
+
+`PExamination.process_evidence` carries a `process_evidence_v1` document.
+Its nodes have stable local IDs, optional parents and typed attributes.
+Quantities include a finite number, measurement type and versioned UCUM
+coding. Optional lower and upper reference bounds use that same unit.
+Legacy records omit the field. The JSON persistence boundary checks shape
+and hierarchy. Before accepting or interpreting evidence, validate against
+the independently selected profile and releases.
+
+```python
+from lx_dtypes.models.contracts.process_evidence import ProcessRule
+from lx_dtypes.models.knowledge_base.validators.ValidatorRuntime import (
+    evaluate_process_rule,
+)
+
+evidence = profile.validate_evidence(payload, releases)
+rule = ProcessRule.model_validate(rule_document)
+results = evaluate_process_rule(profile, rule, evidence, releases)
+```
+
+The rule pins the profile, version and node kind. Its condition uses the
+builder fields classification, comparator, value or values, and then_requires.
+A measurement rule also pins a unit. Results map each matching node ID to
+missing attributes. An empty tuple means no outstanding requirement for
+that node. None means unresolved evidence, including a different unit.
+An empty mapping means no matching occurrence. No conversion, rounding,
+tolerance, clinical inference or sign-off is performed. Legacy finding
+values have no independent unit evidence. Keep unit-dependent coverage
+unknown unless the host explicitly validates the matching evidence.
+
+### Authoring contract
+
+The builder compiles a single ordered comparison with one or more required
+classifications into the existing findings validator query. Regenerate the
+frontend snapshot from the same package revision with
+`python -m lx_dtypes.models.contracts.report_rules` and compare stdout with
+`frontend/src/components/Reporting/reportRuleContract.json` in lx-annotate.
+The snapshot defines the operand kinds and German and English phrases for
+`report_condition_v1`. Localized labels are presentation only. Persist
+identifiers and typed values. The ordinary builder payload does not carry
+the profile or measurement unit. A host using process rules must provide
+that context separately.
+
+See `tests/unit/lx_dtypes/models/contracts/test_process_evidence.py` for
+executable examples.
 
 ## Fail-closed rules
 

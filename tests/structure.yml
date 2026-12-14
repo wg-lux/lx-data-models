@@ -11,6 +11,9 @@ boundaries:
 - Use temporary directories for generated artifacts
 - Do not expose fixtures as public package dependencies or include patient data
 entrypoints:
+- name: Reporting contracts
+  file: unit/lx_dtypes/models/contracts/test_process_evidence.py
+  purpose: Verify code releases, measurement and hierarchy integrity, ledger persistence and rule compilation
 - name: Native Rust test lane
   file: test_rust_native_core.py
   purpose: Run every Cargo test target under rust/ as pytest items marked rust
@@ -113,6 +116,9 @@ entrypoints:
 - name: Record import and export tests
   file: unit/lx_dtypes/models/interface/test_data_format_codec.py
   purpose: Verify every format round trip, FHIR cardinality, hostile input refusal, atomic files and the CLI
+- name: Assisted report review examples
+  file: fixtures/lx_dtypes/report_review.yml
+  purpose: Synthetic coverage rules for testing documentation prompts across specialties
 - name: Fixtures
   file: conftest.py
   purpose: Shared fixture registration

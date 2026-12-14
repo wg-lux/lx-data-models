@@ -31,6 +31,74 @@ are entered in the host application's ledger.
 
    If a check fails, use the file and line in the message to find the edit,
    then run the same command again.
+4. To use terminology shipped with lx-dtypes, name the module in
+   `my_study/config.yaml` and the exact release in the preset's
+   `study_metadata`:
+
+   ```yaml
+   # config.yaml
+   depends_on:
+   - lx_examinations
+   ```
+
+   ```yaml
+   # data/records.yml, inside the study_preset record
+   study_metadata:
+     terminology_requirements:
+     - module: lx_examinations
+       version: 0.1.0
+     inclusion_criteria:
+     - name: colonoscopies
+       concepts:
+       - {module: lx_examinations, version: 0.1.0, kind: examination, name: colonoscopy}
+   ```
+
+   Then check against the shipped releases:
+
+   ```sh
+   lx-dtypes-package check my_study --shipped
+   ```
+
+   `--shipped` uses one shipped release per module: the version named in
+   `terminology_requirements`, otherwise the shipped default. A version that
+   is not shipped fails the check. Without the flag, a shipped dependency is
+   reported as unresolved, with a hint to rerun with `--shipped`. To list the
+   shipped modules and versions:
+
+   ```sh
+   python -c "from lx_dtypes.knowledge_bases import list_packaged_knowledge_bases as l; [print(k.module_name, k.version, k.package_kind, 'default' if k.default else '') for k in l()]"
+   ```
+
+   For terminology in your own folders, pass each folder with
+   `--input-dir PATH` (repeatable) instead.
+
+   To list the examination and finding names you can use with one shipped
+   release, save this script as `list_concepts.py` and run
+   `python list_concepts.py | head -20`. Change `module` and `version` to the
+   release you need. The list includes concepts from the release's own
+   dependencies, because a reference to `lx_examinations@0.1.0` may name any
+   examination or finding that this release or its dependencies define. The
+   full list for `lx_examinations` `0.1.0` has about one hundred lines, hence
+   `head`.
+
+   ```python
+   from lx_dtypes import load_knowledge_base
+   from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
+
+   module, version = "lx_examinations", "0.1.0"
+   release = get_packaged_knowledge_base(module, version)
+   kb = load_knowledge_base(
+       module, version=version, input_dirs=[release.installed_data_root()]
+   )
+   for name in sorted(kb.examination):
+       print("examination", name)
+   for name in sorted(kb.finding):
+       print("finding", name)
+   ```
+
+   For this release the output starts with `examination colonoscopy`,
+   `examination endoscopic_ultrasound` and `examination ercp`, followed by
+   the finding names.
 
 Run `lx-dtypes-package init my_terminology` for a terminology example with an
 examination instead, or `lx-dtypes-package init my_staff --kind application_data`
@@ -54,11 +122,22 @@ path.
 
 ### Register a package for a host application
 
-To prepare a ZIP for the host's terminology upload:
+For the study using `lx_examinations` above, build a self-contained ZIP
+for the host's terminology upload.
 
 ```sh
-lx-dtypes-package export my_study my_study.zip
+lx-dtypes-package export my_study my_study.zip --bundle-shipped
 ```
+
+`--bundle-shipped` selects the same releases as `check --shipped` and copies
+the required modules and their dependencies into the ZIP. Use a new output
+path outside the study folder. For a study without shipped dependencies,
+omit the flag. Add `--input-dir PATH` for dependencies in your own folders.
+
+Use `export --shipped` only when the recipient supplies the shipped releases
+during validation. This smaller archive omits those releases. LX-Annotate
+validates each upload in isolation, even when the site already has the exact
+versions registered.
 
 Have the study owner review the real definitions before publishing the package.
 Ask the host administrator to register and select the approved version and, where
@@ -254,10 +333,12 @@ registry file the application's service uses**. A registry in your working
 directory does not configure the host. The host administrator can inspect it
 with `get_terminology_service().registry_path` in the configured Django shell.
 
-`LX_DTYPES_KB_REGISTRY` belongs to the standalone resolver API; it does not
-redirect the host's `TerminologyService`. Setting it is not a substitute for
-configuring the host runtime paths. See [Terminology configuration](terminology.md)
-for initialization, cache behavior, and shared-worker access.
+The resolver, `TerminologyService` and `lx-dtypes-kb-registry` choose the
+registry with one shared rule. A host's Django `LX_DTYPES_KB_REGISTRY` or
+`TERMINOLOGY_ROOT` setting wins over an `LX_DTYPES_KB_REGISTRY` environment
+variable, so exporting the variable in your shell does not redirect a
+configured host. See [Terminology configuration](terminology.md#choose-the-storage-directory)
+for the full order, initialization, cache behavior, and shared-worker access.
 
 ## Coordinate a multi-centre release
 
@@ -579,8 +660,9 @@ lx-dtypes-kb-registry register-local ./kb_registry.json \
 That creates a **local authoring registry**, not the host's shared registry.
 It does not copy the package. Keep its source tree available. When working with
 an existing deployed registry, use its governed import workflow rather than
-overwriting its JSON. Do not confuse `LX_DTYPES_KB_REGISTRY` used by standalone
-resolution with the host `TerminologyService` rooted at `TERMINOLOGY_ROOT`.
+overwriting its JSON. An `LX_DTYPES_KB_REGISTRY` exported in your shell selects
+your authoring registry only; a host configured with `TERMINOLOGY_ROOT` keeps
+its own registry.
 
 Once the exact package is registered in the host's shared terminology storage,
 run these from the configured Django host (with database migrations applied):
@@ -682,6 +764,12 @@ Run `setup_deployment validate`, then `plan`, review its generated lock, and use
 and registry provisioning remain explicit operations. A change to this document
 contract requires a schema-version decision and coordinated host support; do not
 silently reinterpret existing fields.
+
+## Finding tags for study setup
+
+`finding_tags` belongs to the study setup document, not to packages. See
+[Finding tags for study setup](knowledge-base-authoring.md#finding-tags-for-study-setup),
+which also explains how setup `finding_tags` differ from terminology `tags`.
 
 ## Complete reference catalogues
 
@@ -827,7 +915,8 @@ centers, age groups, exact terminology dependencies, and inclusion criteria. See
 [the shared metadata contract](study-metadata.md) for fields and host evaluation
 semantics. Metadata does not grant patient access or activate terminology.
 Do not put it in a KB data directory or wrap it in `model: study_preset`. Follow
-the study-setup section of the authoring guide for that workflow.
+[Dataset and live-cohort setup templates](knowledge-base-authoring.md#dataset-and-live-cohort-setup-templates)
+for that workflow.
 
 For the ColoReg resection study, see the [endpoint and linkage specification](coloreg-resection-study.md).
 Its [study document](../../lx_dtypes/data/study_metadata/coloreg_resection.yml) uses

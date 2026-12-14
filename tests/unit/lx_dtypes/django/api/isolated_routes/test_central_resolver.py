@@ -194,6 +194,56 @@ CATALOG_ROUTES = [
 ]
 
 
+def test_finding_pages_filter_before_slicing_and_prefetch_only_selected_rows(
+    harness, monkeypatch
+):
+    h = harness
+    fetch = route(h, "GET", CATALOG_ROUTES[0][0])
+    h.state.cores["test_module", "v1"]["examination"][0]["findings"].append(
+        "finding_history"
+    )
+    h.exam.get_available_findings = lambda: reversed(h.found)
+    legacy = fetch(h.request, 1)
+    assert [row["id"] for row in legacy] == [3, 1]
+
+    calls = []
+    monkeypatch.setattr(h.findings, "Model", NS)
+    monkeypatch.setattr(
+        h.findings,
+        "prefetch_related_objects",
+        lambda rows, *paths: calls.append(([row.id for row in rows], paths)),
+    )
+    first = fetch(h.request, 1, limit=1)
+    second = fetch(h.request, 1, limit=1, offset=1)
+    assert first["count"] == second["count"] == 2
+    assert (first["offset"], second["offset"]) == (0, 1)
+    for row in legacy:
+        assert row.pop("FindingClassifications") == row["classifications"]
+    assert first["results"] + second["results"] == legacy[::-1]
+    assert fetch(h.request, 1, limit=1, offset=2) == {
+        "count": 2,
+        "offset": 2,
+        "results": [],
+    }
+    paths = (
+        "finding_classifications__choices",
+        "finding_classifications__classification_types",
+    )
+    assert calls == [([1], paths), ([3], paths)]
+
+
+@pytest.mark.parametrize(
+    "limit,offset", [(0, 0), (201, 0), (-1, 0), (1, -1), (None, 1)]
+)
+def test_finding_pages_reject_invalid_bounds(harness, limit, offset):
+    with pytest.raises(ApiError) as caught:
+        route(harness, "GET", CATALOG_ROUTES[0][0])(
+            harness.request, 1, limit=limit, offset=offset
+        )
+    assert caught.value.status == 422
+    harness.resolver.load_module_kb.assert_not_called()
+
+
 @pytest.mark.parametrize("path,id_name", CATALOG_ROUTES)
 @pytest.mark.parametrize("name,version", [("", ""), ("test_module", ""), ("", "v1")])
 @pytest.mark.parametrize("explicit", [False, True])

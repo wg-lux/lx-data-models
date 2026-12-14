@@ -35,13 +35,14 @@ def test_draft_arranges_complete_identity_and_asserts_canonical_persisted_shape(
             "lifecycleStatus": " published ",
         },
         "selected_report_language": "de",
-        "payload": {"examination": "colonoscopy"},
+        "payload": {"examination": "colonoscopy", "patient_interventions": ["biopsy"]},
     }
 
     # Act
     persisted = dump_patient_examination_report_draft(draft)
 
     # Assert
+    assert persisted["payload"] == draft["payload"]
     assert persisted["revision"] == 7
     assert persisted["module_name"] == "clinical_reporting"
     assert persisted["template_name"] == "colonoscopy"
@@ -62,6 +63,8 @@ def test_draft_arranges_complete_identity_and_asserts_canonical_persisted_shape(
         {"template_identity": {"unexpected": "value"}, "payload": {}},
         {"indications": [{"examination_indication_id": 0}], "payload": {}},
         {"template_section_drafts": {"findings": {"include_patient_data": 1}}},
+        {"payload": {"patient_interventions": ["biopsy", "biopsy"]}},
+        {"payload": {"patient_interventions": ["  "]}},
         {"payload": {"non_finite": math.nan}},
     ],
 )
@@ -100,6 +103,11 @@ def test_final_submission_arranges_versioned_identity_and_asserts_typed_dump() -
     persisted = dump_report_submission_payload(payload)
 
     # Assert
+    assert "patient_interventions" not in persisted
+    cleared = PatientExaminationReportSubmissionPayload.model_validate(
+        {**raw, "patient_interventions": []}
+    )
+    assert dump_report_submission_payload(cleared).get("patient_interventions") == []
     assert persisted["status"] == "final"
     assert persisted.get("report_id") == 88
     assert persisted.get("expected_version") == 3

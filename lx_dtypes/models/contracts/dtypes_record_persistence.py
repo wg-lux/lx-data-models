@@ -2,17 +2,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import cast
+from typing import Annotated, cast
 from uuid import UUID, uuid4
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     model_validator,
 )
 
+from lx_dtypes.models.contracts.process_evidence import ProcessEvidence
 from lx_dtypes.models.descriptor_value import DescriptorValue
 from lx_dtypes.models.model import DtypesModel
 
@@ -101,6 +104,22 @@ class DtypesRecordIndicationPayload(_DtypesRecordLedgerPayload):
     ] = Field(default_factory=list)
 
 
+def _unique_interventions(names: list[str]) -> list[str]:
+    if len(set(names)) != len(names):
+        raise ValueError("Duplicate examination intervention")
+    return names
+
+
+InterventionNames = Annotated[
+    list[
+        Annotated[
+            str, StringConstraints(strict=True, strip_whitespace=True, min_length=1)
+        ]
+    ],
+    AfterValidator(_unique_interventions),
+]
+
+
 class DtypesRecordPersistencePayload(_DtypesRecordLedgerPayload):
     """Complete, strict JSON contract persisted by an LXDM host application."""
 
@@ -109,8 +128,14 @@ class DtypesRecordPersistencePayload(_DtypesRecordLedgerPayload):
     date: AwareDatetime | None = None
     examination: str
     knowledge_base_module: str | None = None
+    process_evidence: ProcessEvidence | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     knowledge_base_version: str | None = None
     patient_findings: list[DtypesRecordFindingPayload] = Field(default_factory=list)
+    patient_interventions: InterventionNames = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     patient_indications: list[DtypesRecordIndicationPayload] = Field(
         default_factory=list
     )
@@ -172,6 +197,7 @@ __all__ = [
     "DtypesRecordInterventionGroupPayload",
     "DtypesRecordInterventionPayload",
     "DtypesRecordPersistencePayload",
+    "InterventionNames",
     "dump_dtypes_record_persistence_payload",
     "parse_dtypes_record_persistence_payload",
 ]

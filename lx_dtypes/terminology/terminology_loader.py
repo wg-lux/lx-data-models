@@ -2,65 +2,27 @@
 
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from pathlib import Path
 
-from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
-from platformdirs import user_data_path
-
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
+from lx_dtypes.models.interface.registry_location import (
+    REGISTRY_FILENAME,
+    absolute_configured_path,
+    effective_registry_path,
+)
 from lx_dtypes.terminology.terminology_service import (
     TerminologyError,
     TerminologyService,
 )
 
 
-def _host_setting(name: str) -> object:
-    # Honour a selected but not-yet-evaluated Django settings module too.
-    # A standalone Python caller need not configure Django just for this path.
-    if settings.configured or os.environ.get("DJANGO_SETTINGS_MODULE"):
-        return getattr(settings, name, None)
-    return None
-
-
-def _absolute_path(configured: object, setting: str) -> Path:
-    if not isinstance(configured, (str, Path)) or not str(configured).strip():
-        raise ImproperlyConfigured(
-            f"{setting} must be an absolute path or None; got {configured!r}"
-        )
-    path = Path(configured)
-    if not path.is_absolute():
-        raise ImproperlyConfigured(
-            f"{setting} must be an absolute path; got {configured!r}"
-        )
-    return path.resolve()
-
-
-def _terminology_root(path: str | Path | None = None) -> Path:
-    """Resolve a terminology directory without creating it."""
-    configured: object = path if path is not None else _host_setting("TERMINOLOGY_ROOT")
-    if configured is None:
-        configured = (
-            user_data_path("lx-dtypes", appauthor=False, ensure_exists=False)
-            / "terminology"
-        )
-    return _absolute_path(configured, "TERMINOLOGY_ROOT")
-
-
 def _registry_path(root: str | Path | None = None) -> Path:
+    """Return the registry file for an explicit root or the shared lookup rule."""
     if root is not None:
-        return _terminology_root(root) / "registry.json"
-    configured = _host_setting("LX_DTYPES_KB_REGISTRY")
-    if configured is not None:
-        return _absolute_path(configured, "LX_DTYPES_KB_REGISTRY")
-    if (host_root := _host_setting("TERMINOLOGY_ROOT")) is not None:
-        return _absolute_path(host_root, "TERMINOLOGY_ROOT") / "registry.json"
-    if configured := os.environ.get("LX_DTYPES_KB_REGISTRY", "").strip():
-        return _absolute_path(configured, "LX_DTYPES_KB_REGISTRY")
-    return _terminology_root() / "registry.json"
+        return absolute_configured_path(root, "TERMINOLOGY_ROOT") / REGISTRY_FILENAME
+    return effective_registry_path()
 
 
 def hydrate_shipped_terminology(path: str | Path | None = None) -> Path:

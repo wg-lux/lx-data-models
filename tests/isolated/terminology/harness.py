@@ -51,7 +51,12 @@ module(
     IntegrityError=type("IntegrityError", (Exception,), {}),
     transaction=SimpleNamespace(atomic=nullcontext),
 )
-module("django.db.models", QuerySet=QuerySet)
+module(
+    "django.db.models",
+    Model=type("Model", (), {}),
+    QuerySet=QuerySet,
+    prefetch_related_objects=lambda *args: None,
+)
 module("django.utils")
 module("django.utils.timezone", now=lambda: datetime.now(UTC))
 

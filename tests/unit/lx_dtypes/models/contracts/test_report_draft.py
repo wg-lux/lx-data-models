@@ -94,6 +94,12 @@ def test_report_draft_roundtrip_uses_canonical_snake_case(
         {"payload": {"answer": math.inf}},
         {"module_name": 7, "payload": {}},
         {"report_text_mode": "unknown", "payload": {}},
+        {"report_ai_model": "clinical", "rendered_text": "Template"},
+        {
+            "report_ai_model": "clinical",
+            "report_text_mode": "manual",
+            "rendered_text": " ",
+        },
         {"selected_report_language": "fr", "payload": {}},
         {"active_report_id": 0, "payload": {}},
         {"revision": -1, "payload": {}},
@@ -106,6 +112,27 @@ def test_report_draft_rejects_noncanonical_persisted_values(
 ) -> None:
     with pytest.raises(ValidationError):
         PatientExaminationReportDraft.model_validate(value)
+
+
+@pytest.mark.parametrize("model", ["", "  ", 42, "a" * 201])
+def test_report_draft_rejects_invalid_ai_model(model: object) -> None:
+    with pytest.raises(ValidationError):
+        dump_patient_examination_report_draft(
+            {
+                "report_text_mode": "manual",
+                "rendered_text": "Text",
+                "report_ai_model": model,
+            }
+        )
+
+
+def test_draft_attributes_ai_assisted_text_only_when_supplied() -> None:
+    editable = {"report_text_mode": "manual", "rendered_text": "Text"}
+    result = dump_patient_examination_report_draft(
+        {**editable, "report_ai_model": " clinical "}
+    )
+    assert result["report_ai_model"] == "clinical"
+    assert "report_ai_model" not in dump_patient_examination_report_draft(editable)
 
 
 def test_report_draft_empty_sentinel_remains_empty() -> None:

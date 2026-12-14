@@ -1,4 +1,5 @@
-type ValidationScalar = str | int | float | bool
+from lx_dtypes.models.contracts.report_rules import ValidationScalar
+
 type ValidationScalarList = list[ValidationScalar]
 type ValidationValue = ValidationScalar | ValidationScalarList
 type ValidationParams = dict[str, ValidationValue]

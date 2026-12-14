@@ -12,6 +12,12 @@ from lx_dtypes.language import DEFAULT_LANGUAGE
 from lx_dtypes.language import (
     validate_language as _validate_language,
 )
+from lx_dtypes.models.contracts.process_evidence import (
+    Coding,
+    ProcessProfile,
+    ProcessRule,
+    Releases,
+)
 from lx_dtypes.models.knowledge_base.report_template.ReportedFindings import (
     _as_str_list,
     _normalize_identifier,
@@ -1094,6 +1100,72 @@ def evaluate_report_template_validators_runtime(
     )
 
 
+def evaluate_process_rule(
+    profile: ProcessProfile, rule: ProcessRule, payload: object, releases: Releases
+) -> dict[str, tuple[str, ...] | None]:
+    """Per matching occurrence, report missing concepts or None for unresolved evidence."""
+    evidence = profile.validate_evidence(payload, releases)
+    if (rule.profile, rule.version) != (
+        profile.system,
+        profile.version,
+    ) or rule.kind not in profile.parents:
+        raise ValueError("Rule profile or kind mismatch")
+    condition = rule.condition
+    condition.to_condition()
+    key = condition.classification.strip()
+    targets = tuple(name.strip() for name in condition.then_requires if name.strip())
+    if not set(targets) <= (profile.measurements.keys() | profile.value_sets.keys()):
+        raise ValueError("Unknown requirement")
+    expected = tuple(condition.values) if condition.values else (condition.value,)
+    if key in profile.measurements:
+        if rule.unit not in profile.measurements[key].units or any(
+            type(value) not in (int, float) for value in expected
+        ):
+            raise ValueError(
+                "Measurement rules require numeric values and an allowed unit"
+            )
+    else:
+        codes = [item.code for item in profile.value_sets.get(key, [])]
+        if (
+            rule.unit
+            or condition.comparator not in {"eq", "ne", "in", "not_in"}
+            or any(
+                not isinstance(value, str) or codes.count(value) != 1
+                for value in expected
+            )
+        ):
+            raise ValueError("Unknown or ambiguous code in rule")
+    results: dict[str, tuple[str, ...] | None] = {}
+    for node in evidence.nodes:
+        if node.kind != rule.kind:
+            continue
+        actual = node.attributes.get(key)
+        if actual is None or (
+            not isinstance(actual, Coding) and actual.unit != rule.unit
+        ):
+            results[node.id] = None
+            continue
+        if isinstance(actual, Coding):
+            # The numeric evaluator normalizes "01" and "1" to the same value.
+            matched = (actual.code in expected) == (
+                condition.comparator in {"eq", "in"}
+            )
+        else:
+            matched = _rust_core.evaluate_clause(
+                (key, condition.comparator, expected), {key: [actual.value]}
+            )
+        results[node.id] = (
+            None
+            if matched is None
+            else tuple(
+                target
+                for target in targets
+                if matched and target not in node.attributes
+            )
+        )
+    return results
+
+
 __all__ = [
     "ClassificationValidatorExecutionDataDict",
     "ExaminationValidatorDependencyStatusDataDict",
@@ -1107,6 +1179,7 @@ __all__ = [
     "evaluate_classification_validator_runtime",
     "evaluate_findings_validator_runtime",
     "evaluate_intervention_validator_runtime",
+    "evaluate_process_rule",
     "evaluate_report_template_validators_runtime",
     "evaluate_unit_validator_runtime",
 ]

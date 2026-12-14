@@ -6,13 +6,14 @@ from typing import (
     TYPE_CHECKING,
     Any,
     NoReturn,
+    TypedDict,
     cast,
 )
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import Model, QuerySet, prefetch_related_objects
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
@@ -38,6 +39,12 @@ if TYPE_CHECKING:
     Schema = BaseModel
 else:
     from ninja import Schema
+
+
+class _CatalogPage(TypedDict):
+    count: int
+    offset: int
+    results: list[dict[str, Any]]
 
 
 class PatientFindingClassificationInput(Schema):
@@ -70,6 +77,7 @@ class PatientFindingClassificationsRequest(Schema):
 def clear_findings_route_caches() -> None:
     _kb_core_concepts_by_identity.cache_clear()
     _kb_lookup_by_identity.cache_clear()
+    examination_interventions.cache_clear()
 
 
 def _runtime_descriptor_payloads_from_mapping(
@@ -141,68 +149,50 @@ def _resolve_catalog_kb_identity(
     orm_models: Callable[[], dict[str, Any]],
     patient_examination_id: int | None,
     api_error: Callable[[int, str, str], NoReturn],
+    examination_id: int | None = None,
 ) -> tuple[str, str]:
-    requested_module_name = str(module_name or "").strip()
-    requested_module_version = str(module_version or "").strip()
-    if requested_module_name:
-        if not requested_module_version:
-            api_error(
-                409,
-                "knowledge-base-identity-required",
-                "module_version is required when module_name is supplied.",
-            )
-
-        if patient_examination_id is not None:
-            patient_examination_model = orm_models()["PatientExamination"]
-            patient_examination = patient_examination_model.objects.filter(
-                id=patient_examination_id
-            ).first()
-            if not patient_examination:
-                api_error(
-                    404,
-                    "not-found",
-                    f"PatientExamination '{patient_examination_id}' not found.",
-                )
-            assert patient_examination is not None
-            pinned_module, pinned_version = _resolve_exam_kb_identity(
-                patient_examination
-            )
-            if (
-                pinned_module != requested_module_name
-                or pinned_version != requested_module_version
-            ):
-                api_error(
-                    409,
-                    "knowledge-base-identity-conflict",
-                    "Requested knowledge-base identity does not match the "
-                    f"PatientExamination '{patient_examination_id}' identity.",
-                )
-
-        return requested_module_name, requested_module_version
-
-    if requested_module_version:
+    name = str(module_name or "").strip()
+    version = str(module_version or "").strip()
+    if bool(name) != bool(version):
         api_error(
             409,
             "knowledge-base-identity-required",
-            "module_name is required when module_version is supplied.",
+            "module_version is required when module_name is supplied."
+            if name
+            else "module_name is required when module_version is supplied.",
         )
+    if patient_examination_id is None:
+        return (name, version) if name else active_kb_identity()
 
-    if patient_examination_id is not None:
-        patient_examination_model = orm_models()["PatientExamination"]
-        patient_examination = patient_examination_model.objects.filter(
-            id=patient_examination_id
-        ).first()
-        if not patient_examination:
-            api_error(
-                404,
-                "not-found",
-                f"PatientExamination '{patient_examination_id}' not found.",
-            )
-        assert patient_examination is not None
-        return _resolve_exam_kb_identity(patient_examination)
-
-    # Discovery uses the central provider; examination-bound calls return above.
-    return active_kb_identity()
+    patient_examination = (
+        orm_models()["PatientExamination"]
+        .objects.filter(id=patient_examination_id)
+        .first()
+    )
+    if not patient_examination:
+        api_error(
+            404,
+            "not-found",
+            f"PatientExamination '{patient_examination_id}' not found.",
+        )
+    pinned = _resolve_exam_kb_identity(patient_examination)
+    if name and pinned != (name, version):
+        api_error(
+            409,
+            "knowledge-base-identity-conflict",
+            "Requested knowledge-base identity does not match the "
+            f"PatientExamination '{patient_examination_id}' identity.",
+        )
+    if (
+        examination_id is not None
+        and patient_examination.examination_id != examination_id
+    ):
+        api_error(
+            404,
+            "not-found",
+            f"Patient examination '{patient_examination_id}' does not belong to examination '{examination_id}'.",
+        )
+    return pinned
 
 
 def _norm_name(value: str | None) -> str:
@@ -223,29 +213,46 @@ def _kb_core_concepts_by_identity(
 
 
 def _build_kb_lookup(core: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
-    examination_by_name = {
-        _norm_name(item.get("name")): item for item in core.get("examination", [])
-    }
-    finding_by_name = {
-        _norm_name(item.get("name")): item for item in core.get("finding", [])
-    }
-    classification_by_name = {
-        _norm_name(item.get("name")): item for item in core.get("classification", [])
-    }
-    choice_by_name = {
-        _norm_name(item.get("name")): item
-        for item in core.get("classification_choice", [])
-    }
-    indication_by_name = {
-        _norm_name(item.get("name")): item for item in core.get("indication", [])
-    }
     return {
-        "examination": examination_by_name,
-        "finding": finding_by_name,
-        "classification": classification_by_name,
-        "classification_choice": choice_by_name,
-        "indication": indication_by_name,
+        kind: {_norm_name(item.get("name")): item for item in core.get(kind, [])}
+        for kind in (
+            "examination",
+            "finding",
+            "classification",
+            "classification_choice",
+            "indication",
+            "intervention",
+        )
     }
+
+
+@lru_cache(maxsize=32)
+def examination_interventions(
+    examination: str, module_name: str, version: str
+) -> dict[str, dict[str, Any]]:
+    """Reverse only the pinned examination's edges, preserving causal direction."""
+    lookup = _kb_lookup(module_name, version=version)
+    exam = lookup["examination"].get(_norm_name(examination), {})
+    nodes: dict[str, dict[str, Any]] = {}
+    for kind, relation, target in (
+        ("finding", "interventions", "findings"),
+        ("finding", "caused_by_interventions", "caused_findings"),
+        ("indication", "interventions", "indications"),
+    ):
+        for name in exam.get(kind + "s", []):
+            source = lookup[kind][_norm_name(name)]
+            for reference in source.get(relation, []):
+                intervention = lookup["intervention"][_norm_name(reference)]
+                key = intervention["name"]
+                if key not in nodes:
+                    nodes[key] = {
+                        **intervention,
+                        "findings": [],
+                        "caused_findings": [],
+                        "indications": [],
+                    }
+                nodes[key][target].append(source["name"])
+    return nodes
 
 
 def _kb_core_concepts(module_name: str, version: str | None = None) -> dict[str, Any]:
@@ -715,6 +722,7 @@ def build_p_examination_payload_from_host_ledger(
         "knowledge_base_module": module_from_ledger or route_module_name,
         "knowledge_base_version": version_from_ledger or None,
         "patient_findings": patient_findings_payload,
+        "patient_interventions": evidence[0].patient_interventions if evidence else [],
         "patient_indications": _host_patient_indications_payload(
             patient_examination,
             patient_examination_id=patient_examination_id,
@@ -771,17 +779,27 @@ def _split_classifications(
     }
 
 
+def _prefetch_finding_details(findings: list[Any], *, tags: bool = False) -> None:
+    if not findings or not isinstance(findings[0], Model):
+        return
+    relations = [
+        "finding_classifications__choices",
+        "finding_classifications__classification_types",
+    ]
+    if tags:
+        relations.append("tag_assignments__tag")
+    prefetch_related_objects(findings, *relations)
+
+
 def _serialize_finding(
     finding: Any,
     *,
     allowed_classification_names: set[str] | None = None,
     required_classification_names: set[str] | None = None,
 ) -> dict[str, Any]:
-    all_classifications = finding.finding_classifications.all().prefetch_related(
-        "choices", "classification_types"
-    )
+    # Chaining prefetch_related here would discard the page's prefetched cache.
     selected_classifications = []
-    for classification in all_classifications:
+    for classification in finding.finding_classifications.all():
         c_name = _norm_name(classification.name)
         if (
             allowed_classification_names is not None
@@ -1063,6 +1081,49 @@ def _get_or_create_active_patient_finding_classification(
     )
 
 
+def _catalog_examination(
+    examination_id: int,
+    module_name: str | None,
+    module_version: str | None,
+    patient_examination_id: int | None,
+    limit: int | None,
+    offset: int,
+    orm_models: Callable[[], dict[str, Any]],
+    api_error: Callable[[int, str, str], NoReturn],
+) -> tuple[Any, str, str]:
+    if (
+        offset < 0
+        or (limit is None and offset)
+        or (limit is not None and not 1 <= limit <= 200)
+    ):
+        api_error(422, "invalid-page", "Use limit 1–200 and a nonnegative offset.")
+    try:
+        module_name, resolved_version = _resolve_catalog_kb_identity(
+            module_name=module_name,
+            module_version=module_version,
+            orm_models=orm_models,
+            patient_examination_id=patient_examination_id,
+            api_error=api_error,
+            examination_id=examination_id,
+        )
+    except PatientExaminationKnowledgeBaseIdentityError as exc:
+        api_error(409, "knowledge-base-identity-required", str(exc))
+    examination_model = orm_models()["Examination"]
+    examination = examination_model.objects.filter(id=examination_id).first()
+    if not examination:
+        api_error(404, "not-found", f"Examination '{examination_id}' not found.")
+
+    return examination, module_name, resolved_version
+
+
+def _catalog_response(
+    rows: list[dict[str, Any]], count: int, limit: int | None, offset: int
+) -> list[dict[str, Any]] | _CatalogPage:
+    if limit is None:
+        return rows
+    return {"count": count, "offset": offset, "results": rows}
+
+
 def register_findings_routes(
     api: ReadWriteRoutes,
     *,
@@ -1146,8 +1207,15 @@ def register_findings_routes(
         module_name: str | None = None,
         module_version: str | None = None,
         patient_examination_id: int | None = None,
-    ) -> list[dict[str, Any]]:
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[dict[str, Any]] | _CatalogPage:
         """List the findings available for a host examination.
+
+        Omit ``limit`` for the legacy array. With ``limit`` (1–200), return
+        ``count``, ``offset`` and ``results`` in ascending finding ID order.
+        Offset counts permitted findings only. Pages omit the duplicate
+        ``FindingClassifications`` alias. Invalid page bounds return ``422``.
 
         Only findings that the knowledge base defines for this examination are
         returned, each with its allowed classifications. The knowledge base is
@@ -1162,65 +1230,52 @@ def register_findings_routes(
         incomplete or conflicts with the patient examination.
         """
         del request
-        try:
-            module_name, resolved_version = _resolve_catalog_kb_identity(
-                module_name=module_name,
-                module_version=module_version,
-                orm_models=orm_models,
-                patient_examination_id=patient_examination_id,
-                api_error=api_error,
-            )
-        except PatientExaminationKnowledgeBaseIdentityError as exc:
-            api_error(409, "knowledge-base-identity-required", str(exc))
-        examination_model = orm_models()["Examination"]
-        examination = examination_model.objects.filter(id=examination_id).first()
-        if not examination:
-            api_error(404, "not-found", f"Examination '{examination_id}' not found.")
-
-        assert examination is not None
-        if patient_examination_id is not None:
-            patient_examination_model = orm_models()["PatientExamination"]
-            patient_examination = patient_examination_model.objects.filter(
-                id=patient_examination_id
-            ).first()
-            if not patient_examination:
-                api_error(
-                    404,
-                    "not-found",
-                    f"PatientExamination '{patient_examination_id}' not found.",
-                )
-            assert patient_examination is not None
-            if patient_examination.examination_id != examination.id:
-                api_error(
-                    404,
-                    "not-found",
-                    "Patient examination "
-                    f"'{patient_examination_id}' does not belong to "
-                    f"examination '{examination_id}'.",
-                )
-        findings = list(examination.get_available_findings())
+        examination, module_name, resolved_version = _catalog_examination(
+            examination_id,
+            module_name,
+            module_version,
+            patient_examination_id,
+            limit,
+            offset,
+            orm_models,
+            api_error,
+        )
         kb_allowed_finding_names = _resolve_exam_kb_finding_names(
             examination, module_name=module_name, version=resolved_version
         )
         findings = [
             finding
-            for finding in findings
+            for finding in examination.get_available_findings()
             if _norm_name(finding.name) in kb_allowed_finding_names
         ]
+        count = len(findings)
+        if limit is not None:
+            findings.sort(key=lambda finding: finding.id)
+            findings = findings[offset : offset + limit]
 
+        # Tag assignments are an optional host model capability. Omit the
+        # field on older hosts so clients can distinguish an unsupported editor.
+        supports_tags = hasattr(orm_models()["Finding"], "tag_assignments")
+        _prefetch_finding_details(findings, tags=supports_tags)
         response = []
         for finding in findings:
             kb_allowed_classifications = _resolve_kb_finding_classification_names(
                 finding, module_name=module_name, version=resolved_version
             )
-            response.append(
-                _serialize_finding(
-                    finding,
-                    allowed_classification_names=kb_allowed_classifications,
-                    required_classification_names=set(),
-                )
+            row = _serialize_finding(
+                finding,
+                allowed_classification_names=kb_allowed_classifications,
+                required_classification_names=set(),
             )
-        return response
+            if limit is not None:
+                del row["FindingClassifications"]
+            if supports_tags:
+                row["tag_assignments"] = [
+                    {"name": assignment.tag.name, "source": assignment.source}
+                    for assignment in finding.tag_assignments.all()
+                ]
+            response.append(row)
+        return _catalog_response(response, count, limit, offset)
 
     @api.get("/findings/{finding_id}/classifications/")
     def classifications_by_finding(
@@ -1258,6 +1313,7 @@ def register_findings_routes(
         kb_allowed_classifications = _resolve_kb_finding_classification_names(
             finding, module_name=module_name, version=resolved_version
         )
+        _prefetch_finding_details([finding])
         serialized = _serialize_finding(
             finding,
             allowed_classification_names=kb_allowed_classifications,

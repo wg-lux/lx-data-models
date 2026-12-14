@@ -12,6 +12,7 @@ from lx_dtypes.knowledge_bases import list_packaged_knowledge_bases
 from lx_dtypes.models.contracts import (
     ClassificationChoiceDescriptorCore,
     CoreConceptCollection,
+    FindingCore,
     core_concept_to_storage,
     kb_to_core_concepts_payload,
     record_to_core_concept,
@@ -521,3 +522,16 @@ def test_packaged_snapshot_contains_only_finite_descriptor_numbers() -> None:
                 isfinite(value)
                 for value in descriptor.selection_default_options.values()
             )
+
+
+def test_finding_tags_fit_the_projected_vocabulary() -> None:
+    tag = "t" * 100
+    finding = record_to_core_concept("finding", Finding(name="finding", tags=[tag]))
+    assert finding.tags == [tag]
+    assert core_concept_to_storage("finding", finding)["tags"] == tag
+    assert (
+        FindingCore.model_json_schema()["properties"]["tags"]["items"]["maxLength"]
+        == 100
+    )
+    with pytest.raises(ValidationError, match="at most 100 characters"):
+        FindingCore(name="finding", tags=["t" * 101])

@@ -9,7 +9,7 @@ exists within the same snapshot.
 from __future__ import annotations
 
 from math import isfinite
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -193,6 +193,11 @@ class KnowledgeBaseExaminationTypeCore(CoreConceptBase):
     """Category used to group related examinations."""
 
 
+FindingTagName = Annotated[
+    str, Field(min_length=1, max_length=100, pattern=r"^\S(?:.*\S)?$")
+]
+
+
 class FindingCore(CoreConceptBase):
     """Observation that may be documented during an examination.
 
@@ -204,6 +209,7 @@ class FindingCore(CoreConceptBase):
             example a complication.
     """
 
+    tags: list[FindingTagName] = Field(default_factory=list)
     finding_types: list[str] = Field(default_factory=list)
     classifications: list[str] = Field(default_factory=list)
     interventions: list[str] = Field(default_factory=list)

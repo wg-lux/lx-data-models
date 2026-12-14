@@ -139,6 +139,27 @@ def test_import_receipt_binds_complete_distinct_persisted_identities() -> None:
             StudySetupImportReceipt.model_validate({**payload, "datasets": invalid})
 
 
+def test_finding_tags_bind_the_setup_digest_and_reject_invalid_names() -> None:
+    raw = template()
+    original = parse_study_setup_yaml(raw)
+    assert (
+        parse_study_setup_yaml(raw + "\nfinding_tags: {}").content_sha256
+        == original.content_sha256
+    )
+    tagged = parse_study_setup_yaml(raw + "\nfinding_tags: {lesion: [flat]}")
+    assert tagged.finding_tags == {"lesion": ["flat"]}
+    assert tagged.content_sha256 != original.content_sha256
+    for invalid in (
+        "{lesion: []}",
+        "{lesion: [flat, flat]}",
+        "{lesion: [' ']}",
+        "{lesion: [' flat']}",
+        "{lesion: [" + "x" * 101 + "]}",
+    ):
+        with pytest.raises(ValidationError):
+            parse_study_setup_yaml(raw + "\nfinding_tags: " + invalid)
+
+
 def test_definition_digest_ignores_yaml_formatting_but_binds_content() -> None:
     definition = parse_study_setup_yaml(template())
     assert (

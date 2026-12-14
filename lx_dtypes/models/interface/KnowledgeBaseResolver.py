@@ -2,12 +2,16 @@
 
 Two resolution modes exist:
 
-* **Registry-backed**: when ``LX_DTYPES_KB_REGISTRY`` is set (as a Django
-  setting or environment variable), every load must name an exact version and
-  the registry maps ``(module, version)`` to input directories or a verified
-  packaged provider.
-* **Unversioned development loads**: without a registry, a load without a
-  version reads from explicit ``input_dirs`` or the packaged data root.
+* **Registry-backed**: when a registry is explicitly configured (see
+  :mod:`lx_dtypes.models.interface.registry_location`: Django
+  ``LX_DTYPES_KB_REGISTRY``, Django ``TERMINOLOGY_ROOT``, then the
+  ``LX_DTYPES_KB_REGISTRY`` environment variable), every load must name an
+  exact version and the registry maps ``(module, version)`` to input
+  directories or a verified packaged provider. Without explicit configuration,
+  versioned loads read the per-user default registry if it has been provisioned,
+  the same file ``TerminologyService`` uses.
+* **Unversioned development loads**: without explicit configuration, a load
+  without a version reads from explicit ``input_dirs`` or the packaged data root.
 
 Resolved identities are checked against the loaded module configuration so a
 misconfigured registry fails instead of serving different terminology.
@@ -16,7 +20,6 @@ misconfigured registry fails instead of serving different terminology.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -41,6 +44,10 @@ from lx_dtypes.models.interface.DataLoader import (
     AmbiguousModuleConfigError,
     DataLoader,
     ModuleConfigNotFoundError,
+)
+from lx_dtypes.models.interface.registry_location import (
+    default_registry_path,
+    explicit_registry_path,
 )
 from lx_dtypes.models.interface.remote_data_roots import (
     RemoteDataRootError,
@@ -87,21 +94,23 @@ def _default_input_dirs() -> tuple[Path, ...]:
 
 
 def _get_registry_path() -> Path | None:
-    from django.core.exceptions import ImproperlyConfigured
+    """Return the explicitly configured registry, shared with the service."""
+    return explicit_registry_path()
 
-    configured_path = ""
-    try:
-        from django.conf import settings
 
-        configured_path = str(getattr(settings, "LX_DTYPES_KB_REGISTRY", "")).strip()
-    except ImproperlyConfigured:
-        configured_path = ""
+def _versioned_registry_path() -> Path | None:
+    """Return the registry used for exact ``module@version`` lookups.
 
-    if not configured_path:
-        configured_path = os.getenv("LX_DTYPES_KB_REGISTRY", "").strip()
-    if not configured_path:
-        return None
-    return Path(configured_path).expanduser().resolve()
+    Explicit configuration wins. Otherwise the per-user default registry that
+    ``hydrate_shipped_terminology()`` and ``TerminologyService`` use is read
+    when it already exists, so both APIs see the same provisioned releases.
+    Nothing is created here.
+    """
+    explicit = explicit_registry_path()
+    if explicit is not None:
+        return explicit
+    default = default_registry_path()
+    return default if default.is_file() else None
 
 
 def _resolve_provider_source(
@@ -239,7 +248,7 @@ def resolve_registry_entry_inputs(
 
 
 def _load_registry() -> dict[tuple[str, str], tuple[str, ...]]:
-    registry_path = _get_registry_path()
+    registry_path = _versioned_registry_path()
     if registry_path is None:
         return {}
     if not registry_path.exists():
@@ -393,12 +402,15 @@ def _resolve_input_dirs_for_identity(
 
     # Versioned loads never fall back to the packaged data root: the version
     # must be provisioned explicitly so deployments are reproducible.
-    if _get_registry_path() is not None:
+    if _versioned_registry_path() is not None:
         resolved_input_dirs = resolve_versioned_input_dirs(module_name, version)
     else:
         raise KnowledgeBaseRegistryError(
-            "Versioned knowledge-base resolution requires LX_DTYPES_KB_REGISTRY "
-            "or explicit input_dirs; packaged data roots are not an implicit runtime fallback."
+            "Versioned knowledge-base resolution requires a registry or explicit "
+            "input_dirs; packaged data roots are not an implicit runtime fallback. "
+            "Configure LX_DTYPES_KB_REGISTRY or TERMINOLOGY_ROOT, or provision the "
+            f"default registry at {default_registry_path()} with "
+            "hydrate_shipped_terminology()."
         )
     _validate_resolved_identity(module_name, version, resolved_input_dirs)
     return resolved_input_dirs
