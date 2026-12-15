@@ -15,7 +15,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import clear_url_caches, path
 from ninja import NinjaAPI
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django.fixtures import (
+    SettingsWrapper,  # pyright: ignore[reportAttributeAccessIssue]
+)
 
 from lx_dtypes.django.api.knowledge_base_graph_routes import (
     KnowledgeBaseGraphRouteCache,

@@ -11,7 +11,9 @@ from zipfile import ZipFile
 import pytest
 import yaml
 from pydantic import ValidationError
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django.fixtures import (
+    SettingsWrapper,  # pyright: ignore[reportAttributeAccessIssue]
+)
 
 from lx_dtypes import package_channels
 from lx_dtypes.knowledge_bases import (

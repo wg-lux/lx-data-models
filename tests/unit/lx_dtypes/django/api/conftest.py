@@ -6,7 +6,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django.fixtures import (
+    SettingsWrapper,  # pyright: ignore[reportAttributeAccessIssue]
+)
 
 from lx_dtypes.terminology import terminology_loader as central
 from lx_dtypes.terminology.lookup_tracker import consume_runtime_lookup_trackers

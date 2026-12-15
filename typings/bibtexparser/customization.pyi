@@ -1,0 +1,3 @@
+from typing import Any
+
+def convert_to_unicode(record: dict[str, Any]) -> dict[str, Any]: ...
