@@ -149,3 +149,14 @@ def test_django_roundtrip_and_registry(
     assert stored_again.pk == stored.pk
     assert adapter.objects.count() == 1
     assert type(observation).model_validate(stored_again.ddict) == restored
+
+
+def test_electrical_application_exports_resolve_after_django_setup() -> None:
+    package = importlib.import_module(
+        "lx_dtypes.models.ledger.p_electrical_application"
+    )
+    for name in package.__all__:
+        assert getattr(package, name) is not None
+    assert package.l_p_electrical_application_django_models == (
+        package.PElectricalApplicationDjango | package.PElectricalCurveComparisonDjango
+    )

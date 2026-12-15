@@ -578,3 +578,37 @@ def test_single_validator_runtime_returns_404_for_unknown_kind(
 
     assert response.status_code == 404
     assert "Unknown validator kind" in response.content.decode()
+
+
+def test_unpublished_template_is_unavailable_on_public_route(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from lx_dtypes.models.interface.KnowledgeBaseReporting import (
+        ReportTemplateStatusError,
+    )
+
+    class DraftKb(_FakeKb):
+        def export_report_template(self, name: str) -> dict[str, Any]:
+            raise ReportTemplateStatusError(name)
+
+    monkeypatch.setattr(api_main, "_load_module_kb", lambda *args, **kwargs: DraftKb())
+    response = client.get(
+        "/base_api/report-templates/report_template_examples/demo?version=0.1.0",
+        secure=True,
+    )
+    assert response.status_code == 404
+    validation = client.post(
+        "/base_api/report-templates/report_template_examples/demo/validate?version=0.1.0",
+        data=json.dumps(
+            {
+                "patient": "p",
+                "examination": "e",
+                "knowledge_base_module": "report_template_examples",
+                "knowledge_base_version": "0.1.0",
+                "patient_findings": [],
+            }
+        ),
+        content_type="application/json",
+        secure=True,
+    )
+    assert validation.status_code == 404

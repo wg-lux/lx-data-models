@@ -164,3 +164,11 @@ def test_catalog_rejects_duplicates_and_noop_rules() -> None:
 def test_packaged_catalog_loads_and_unknown_targets_have_no_rules() -> None:
     catalog = load_reference_migrations()
     assert catalog.target("endoreg_reference", "2.0.0").rules == []
+
+
+@pytest.mark.parametrize("empty", [None, "", "   ", "unknown", 42])
+def test_display_label_cannot_be_erased_automatically(empty: JsonValue) -> None:
+    plan = plan_reference_migration(
+        [(_row("a", name_de="Alt"), _row("a", name_de=empty))], _target()
+    )
+    assert plan.conflicts[0].changes[0].decision == ReferenceFieldDecision.CONFLICT

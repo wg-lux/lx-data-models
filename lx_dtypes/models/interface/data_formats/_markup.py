@@ -19,7 +19,6 @@ from .base import FHIR_XML_FORMAT, XML_FORMAT, DataFormat, SyntaxRole
 
 FHIR_NAMESPACE = FHIR_XML_FORMAT.token(SyntaxRole.NAMESPACE)
 XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml"
-_INVALID_XML_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff￾￿]")
 _XML_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 _RESOURCE_TYPE = re.compile(r"[A-Z][A-Za-z]*")
 
@@ -84,7 +83,12 @@ class _XmlWriter:
 
 
 def _escape(value: str, *, attribute: bool) -> str:
-    if _INVALID_XML_CHARACTERS.search(value):
+    if any(
+        (ord(char) < 0x20 and char not in "\t\n\r")
+        or 0xD800 <= ord(char) <= 0xDFFF
+        or char in "\ufffe\uffff"
+        for char in value
+    ):
         raise MarkupError("Text contains characters that XML 1.0 cannot represent")
     escaped = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     # Parsers normalise CR (and whitespace in attributes); character references survive.

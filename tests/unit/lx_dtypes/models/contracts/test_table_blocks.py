@@ -227,6 +227,7 @@ def test_layout_validates_only_table_column_value_requests() -> None:
         "values": ["synthetic"],
         "truncated": False,
     }
+    assert TableLayout.model_validate({"blocks": [context, table]}).values == []
     payload = {"blocks": [context, table], "values": [values]}
     layout = TableLayout.model_validate(payload)
     assert TableLayout.model_validate_json(layout.model_dump_json()) == layout

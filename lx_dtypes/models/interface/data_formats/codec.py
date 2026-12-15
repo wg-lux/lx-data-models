@@ -175,14 +175,15 @@ def write_record[M: BaseModel](
 def _publish(content: bytes, path: Path, *, overwrite: bool) -> Path:
     destination = path.absolute()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(
-        prefix=".lx-export-", dir=destination.parent, delete=False
-    ) as target:
-        temporary_path = Path(target.name)
-        target.write(content)
-        target.flush()
-        os.fsync(target.fileno())
+    temporary_path: Path | None = None
     try:
+        with NamedTemporaryFile(
+            prefix=".lx-export-", dir=destination.parent, delete=False
+        ) as target:
+            temporary_path = Path(target.name)
+            target.write(content)
+            target.flush()
+            os.fsync(target.fileno())
         if overwrite:
             os.replace(temporary_path, destination)
         else:
@@ -194,7 +195,8 @@ def _publish(content: bytes, path: Path, *, overwrite: bool) -> Path:
                     f"Export destination already exists: {destination}"
                 ) from None
     finally:
-        temporary_path.unlink(missing_ok=True)
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
     return destination
 
 
@@ -628,12 +630,11 @@ def _dump_delimited(
 def _read_delimited(text: str, data_format: DataFormat) -> list[list[JsonValue]]:
     separator = data_format.token(SyntaxRole.FIELD_SEPARATOR)
     if not data_format.supports(SyntaxRole.STRING_QUOTE):
-        lines = text.split("\n")
-        if lines and lines[-1] == "":
-            lines.pop()
+        # Preserve whitespace and empty fields in real rows, including tabs.
         return [
-            cast(list[JsonValue], line.removesuffix("\r").split(separator))
-            for line in lines
+            cast(list[JsonValue], line.removesuffix("\n").split(separator))
+            for line in io.StringIO(text, newline=None)
+            if line != "\n"
         ]
     reader = csv.reader(
         io.StringIO(text, newline=""),

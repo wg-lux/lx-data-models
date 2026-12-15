@@ -7,10 +7,6 @@ from typing import (
 )
 
 from lx_dtypes.models.descriptor_value import DescriptorValue
-from lx_dtypes.models.knowledge_base.report_template.ReportFinding import (
-    ReportTemplateClassificationRequirement,
-    ReportTemplateFindingRequirement,
-)
 from lx_dtypes.models.knowledge_base.validators.FindingsValidator import (
     FindingsValidator,
 )
@@ -48,54 +44,24 @@ class KnowledgeBaseAdmissibility:
             return [value]
         return []
 
-    @staticmethod
-    def _ensure_finding_requirement(
-        requirements: dict[str, ReportTemplateFindingRequirement],
-        finding_name: str,
-    ) -> None:
-        requirements.setdefault(
-            finding_name,
-            ReportTemplateFindingRequirement(finding=finding_name),
-        )
-
-    @classmethod
-    def _ensure_classification_requirement(
-        cls,
-        requirements: dict[str, ReportTemplateFindingRequirement],
-        finding_name: str,
-        classification_name: str,
-    ) -> None:
-        cls._ensure_finding_requirement(requirements, finding_name)
-        requirement = requirements[finding_name]
-        if any(
-            existing.classification == classification_name
-            for existing in requirement.classifications
-        ):
-            return
-        requirement.classifications.append(
-            ReportTemplateClassificationRequirement(classification=classification_name)
-        )
-
     def _add_finding_validator_requirements(
         self,
-        requirements: dict[str, ReportTemplateFindingRequirement],
+        requirements: dict[str, set[str]],
         finding_validator: FindingsValidator,
     ) -> None:
-        self._ensure_finding_requirement(requirements, finding_validator.finding)
+        allowed = requirements.setdefault(finding_validator.finding, set())
         condition = finding_validator.query.condition
         if condition is None:
             return
         for requirement_reference in condition.then_requires:
             if requirement_reference.kind == "classification":
-                self._ensure_classification_requirement(
-                    requirements,
-                    finding_validator.finding,
+                allowed.add(
                     requirement_reference.classification or requirement_reference.name,
                 )
 
     def _collect_examination_validator_requirements(
         self,
-        requirements: dict[str, ReportTemplateFindingRequirement],
+        requirements: dict[str, set[str]],
         validator_name: str,
         visited: set[str],
     ) -> None:
@@ -129,12 +95,12 @@ class KnowledgeBaseAdmissibility:
                 requirements, nested_name, visited
             )
 
-    def _template_requirements_by_finding(
+    def _add_template_requirements(
         self,
         template_name: str,
-    ) -> dict[str, ReportTemplateFindingRequirement]:
+        requirements: dict[str, set[str]],
+    ) -> None:
         template = self.kb.get_report_template(template_name)
-        requirements: dict[str, ReportTemplateFindingRequirement] = {}
 
         for section_name in template.report_sections:
             section = self.kb._lookup_optional(
@@ -156,7 +122,9 @@ class KnowledgeBaseAdmissibility:
                     requirement = report_finding.as_requirement()
                 else:
                     requirement = finding_ref
-                requirements[requirement.finding] = requirement
+                requirements.setdefault(requirement.finding, set()).update(
+                    item.classification for item in requirement.classifications
+                )
 
         for validator_name in self._names_as_list(
             template.validators.findings_validators
@@ -180,10 +148,8 @@ class KnowledgeBaseAdmissibility:
                 source="assert_examination_admissibility",
             )
             if classification_validator is not None:
-                self._ensure_classification_requirement(
-                    requirements,
-                    classification_validator.finding,
-                    classification_validator.classification,
+                requirements.setdefault(classification_validator.finding, set()).add(
+                    classification_validator.classification
                 )
 
         visited: set[str] = set()
@@ -193,13 +159,13 @@ class KnowledgeBaseAdmissibility:
             self._collect_examination_validator_requirements(
                 requirements, validator_name, visited
             )
-        return requirements
 
     def _requirements_for_examination(
         self,
         p_examination: PExamination,
         template_name: str | None,
-    ) -> dict[str, ReportTemplateFindingRequirement]:
+    ) -> dict[str, set[str]]:
+        requirements: dict[str, set[str]] = {}
         if template_name is not None:
             template = self.kb.get_report_template(template_name)
             if template.examination != p_examination.examination:
@@ -208,9 +174,9 @@ class KnowledgeBaseAdmissibility:
                     f"'{p_examination.examination}' does not match report template "
                     f"'{template_name}' examination '{template.examination}'."
                 )
-            return self._template_requirements_by_finding(template_name)
+            self._add_template_requirements(template_name, requirements)
+            return requirements
 
-        requirements: dict[str, ReportTemplateFindingRequirement] = {}
         examination = self.kb._lookup_optional(
             collection_name="examination",
             key=p_examination.examination,
@@ -218,7 +184,7 @@ class KnowledgeBaseAdmissibility:
         )
         if examination is not None:
             for finding_name in self._names_as_list(examination.findings):
-                self._ensure_finding_requirement(requirements, finding_name)
+                requirements.setdefault(finding_name, set())
 
         matching_templates = [
             template
@@ -226,7 +192,7 @@ class KnowledgeBaseAdmissibility:
             if template.examination == p_examination.examination
         ]
         for template in matching_templates:
-            requirements.update(self._template_requirements_by_finding(template.name))
+            self._add_template_requirements(template.name, requirements)
         if examination is None and not matching_templates:
             raise SemanticAdmissibilityError(
                 f"Unknown examination '{p_examination.examination}'."
@@ -314,7 +280,7 @@ class KnowledgeBaseAdmissibility:
         p_finding: PFinding,
         examination_name: str,
         allowed_findings: set[str],
-        requirements: dict[str, ReportTemplateFindingRequirement],
+        requirements: dict[str, set[str]],
     ) -> None:
         kb_finding = self.kb._lookup_optional(
             collection_name="finding",
@@ -336,9 +302,7 @@ class KnowledgeBaseAdmissibility:
             else set()
         )
         if requirement is not None:
-            allowed_classifications.update(
-                item.classification for item in requirement.classifications
-            )
+            allowed_classifications.update(requirement)
         allowed_interventions = (
             set(self._names_as_list(kb_finding.interventions))
             if kb_finding is not None

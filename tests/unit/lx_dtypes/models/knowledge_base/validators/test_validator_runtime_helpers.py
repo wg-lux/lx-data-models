@@ -575,6 +575,8 @@ def test_findings_runtime_reports_missing_generic_references() -> None:
     assert result["ok"] is False
     assert result["triggered_occurrences"] == 1
     assert result["issues"][0]["code"] == "missing_required_reference"
+    assert result["issues"][0]["message"].startswith("Erforderliche Angaben fehlen:")
+    assert "intervention:resection" in result["issues"][0]["message"]
     assert result["issues"][0]["details"]["missing_requirements"] == [
         "finding:bleeding",
         "intervention:resection",

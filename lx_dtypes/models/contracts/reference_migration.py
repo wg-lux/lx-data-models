@@ -231,7 +231,11 @@ def _classify(
             decision=ReferenceFieldDecision.DECLARED,
             reason=rule.reason,
         )
-    if field in DISPLAY_FIELDS:
+    if (
+        field in DISPLAY_FIELDS
+        and isinstance(proposed, str)
+        and not _is_missing_text(proposed.strip())
+    ):
         return ReferenceFieldMigration(
             field=field,
             existing=existing,

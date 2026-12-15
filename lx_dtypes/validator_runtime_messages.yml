@@ -37,6 +37,7 @@ de:
   unknown_examination_validator_reference: Untersuchungsprüfregel '{validator_name}' wird referenziert,
     ist aber nicht definiert.
   missing_required_classification: "Aufgrund der bisherigen Angaben fehlt noch: {requirements}."
+  missing_required_reference: "Erforderliche Angaben fehlen: {requirements}."
   missing_required_intervention: Aufgrund der bisherigen Angaben fehlt die Maßnahme '{intervention}'.
   missing_required_unit: Aufgrund der bisherigen Angaben fehlt die Einheit '{unit}'.
   missing_data_requirement: "Für diese Prüfung fehlen noch Angaben: {requirements}."
@@ -95,6 +96,7 @@ en:
   unknown_examination_validator_reference: Examination validator '{validator_name}' is referenced but
     is not defined.
   missing_required_classification: "Based on the answers so far, the following is still required: {requirements}."
+  missing_required_reference: "Required entries are missing: {requirements}."
   missing_required_intervention: Based on the answers so far, the intervention '{intervention}' is required.
   missing_required_unit: Based on the answers so far, the unit '{unit}' is required.
   missing_data_requirement: "Further information is needed for this check: {requirements}."

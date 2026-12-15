@@ -46,6 +46,10 @@ if TYPE_CHECKING:
     from lx_dtypes.models.ledger.p_examination.Pydantic import PExamination
 
 
+class ReportTemplateStatusError(ValueError):
+    """The requested template exists but cannot be exported for production."""
+
+
 class KnowledgeBaseReporting:
     """Report compilation, ledger projection and runtime validation using a knowledge base."""
 
@@ -85,11 +89,11 @@ class KnowledgeBaseReporting:
             ReportTemplateReadinessSummary, validated_and_compiled["summary"]
         )
         if summary.lifecycle_status != "published":
-            raise KeyError(
+            raise ReportTemplateStatusError(
                 f"Report template '{name}' is not published for production export."
             )
         if not summary.can_publish:
-            raise KeyError(
+            raise ReportTemplateStatusError(
                 f"Report template '{name}' is not production-ready for export."
             )
         return cast(dict[str, Any], validated_and_compiled["template"])
@@ -166,23 +170,25 @@ class KnowledgeBaseReporting:
         p_examination = ledger.patient_examinations[patient_examination_uuid]
         return self.kb.reported_findings_from_p_examination(p_examination)
 
-    def _normalized_runtime_findings_for_validation(
+    def _validated_findings(
         self,
+        examination: PExamination | None,
+        ledger: Ledger | None,
+        patient_examination_uuid: str | None,
         *,
-        p_examination: PExamination | None = None,
-        ledger: Ledger | None = None,
-        patient_examination_uuid: str | None = None,
+        template_name: str | None = None,
     ) -> list[dict[str, Any]]:
-        if p_examination is not None:
-            return self.kb.reported_findings_from_p_examination(p_examination)
-        if ledger is not None and patient_examination_uuid is not None:
-            return self.kb.reported_findings_from_ledger(
-                ledger, patient_examination_uuid
-            )
-        raise ValueError(
-            "Validation requires typed patient state via `p_examination` or "
-            "`ledger` with `patient_examination_uuid`."
+        if examination is None:
+            if ledger is None or patient_examination_uuid is None:
+                raise ValueError(
+                    "Validation requires typed patient state via `p_examination` or "
+                    "`ledger` with `patient_examination_uuid`."
+                )
+            examination = ledger.patient_examinations[patient_examination_uuid]
+        self.kb.assert_examination_admissibility(
+            examination, template_name=template_name
         )
+        return self.kb.reported_findings_from_p_examination(examination)
 
     def evaluate_report_template_validators(
         self,
@@ -206,16 +212,9 @@ class KnowledgeBaseReporting:
         Returns:
             ReportTemplateRuntimeValidationResultDataDict: Runtime validator execution result.
         """
-        if p_examination is not None:
-            self.kb.assert_examination_admissibility(
-                p_examination,
-                template_name=name,
-            )
-        elif ledger is not None and patient_examination_uuid is not None:
-            self.kb.assert_examination_admissibility(
-                ledger.patient_examinations[patient_examination_uuid],
-                template_name=name,
-            )
+        normalized_reported_findings = self._validated_findings(
+            p_examination, ledger, patient_examination_uuid, template_name=name
+        )
         template = self.kb.get_report_template(name)
         classification_validators = (
             self.kb.get_report_template_classification_validators(name)
@@ -229,11 +228,6 @@ class KnowledgeBaseReporting:
                 for validator_name in classification_validators
                 if validator_name not in classification_validator_names
             ]
-        )
-        normalized_reported_findings = self._normalized_runtime_findings_for_validation(
-            p_examination=p_examination,
-            ledger=ledger,
-            patient_examination_uuid=patient_examination_uuid,
         )
         reported_finding_names = {
             str(finding.get("finding"))
@@ -282,18 +276,10 @@ class KnowledgeBaseReporting:
         patient_examination_uuid: str | None = None,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
     ) -> FindingsValidatorExecutionDataDict:
-        if p_examination is not None:
-            self.kb.assert_examination_admissibility(p_examination)
-        elif ledger is not None and patient_examination_uuid is not None:
-            self.kb.assert_examination_admissibility(
-                ledger.patient_examinations[patient_examination_uuid]
-            )
-        validator = self.kb.findings_validator[validator_name]
-        normalized_reported_findings = self._normalized_runtime_findings_for_validation(
-            p_examination=p_examination,
-            ledger=ledger,
-            patient_examination_uuid=patient_examination_uuid,
+        normalized_reported_findings = self._validated_findings(
+            p_examination, ledger, patient_examination_uuid
         )
+        validator = self.kb.findings_validator[validator_name]
         return evaluate_findings_validator_runtime(
             validator,
             reported_findings=normalized_reported_findings,
@@ -310,18 +296,10 @@ class KnowledgeBaseReporting:
         patient_examination_uuid: str | None = None,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
     ) -> ClassificationValidatorExecutionDataDict:
-        if p_examination is not None:
-            self.kb.assert_examination_admissibility(p_examination)
-        elif ledger is not None and patient_examination_uuid is not None:
-            self.kb.assert_examination_admissibility(
-                ledger.patient_examinations[patient_examination_uuid]
-            )
-        validator = self.kb.classification_validator[validator_name]
-        normalized_reported_findings = self._normalized_runtime_findings_for_validation(
-            p_examination=p_examination,
-            ledger=ledger,
-            patient_examination_uuid=patient_examination_uuid,
+        normalized_reported_findings = self._validated_findings(
+            p_examination, ledger, patient_examination_uuid
         )
+        validator = self.kb.classification_validator[validator_name]
         return evaluate_classification_validator_runtime(
             validator,
             classifications=self.kb.classification,
@@ -341,18 +319,10 @@ class KnowledgeBaseReporting:
         patient_examination_uuid: str | None = None,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
     ) -> InterventionValidatorExecutionDataDict:
-        if p_examination is not None:
-            self.kb.assert_examination_admissibility(p_examination)
-        elif ledger is not None and patient_examination_uuid is not None:
-            self.kb.assert_examination_admissibility(
-                ledger.patient_examinations[patient_examination_uuid]
-            )
-        validator = self.kb.intervention_validator[validator_name]
-        normalized_reported_findings = self._normalized_runtime_findings_for_validation(
-            p_examination=p_examination,
-            ledger=ledger,
-            patient_examination_uuid=patient_examination_uuid,
+        normalized_reported_findings = self._validated_findings(
+            p_examination, ledger, patient_examination_uuid
         )
+        validator = self.kb.intervention_validator[validator_name]
         return evaluate_intervention_validator_runtime(
             validator,
             interventions=self.kb.intervention,
@@ -370,18 +340,10 @@ class KnowledgeBaseReporting:
         patient_examination_uuid: str | None = None,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
     ) -> UnitValidatorExecutionDataDict:
-        if p_examination is not None:
-            self.kb.assert_examination_admissibility(p_examination)
-        elif ledger is not None and patient_examination_uuid is not None:
-            self.kb.assert_examination_admissibility(
-                ledger.patient_examinations[patient_examination_uuid]
-            )
-        validator = self.kb.unit_validator[validator_name]
-        normalized_reported_findings = self._normalized_runtime_findings_for_validation(
-            p_examination=p_examination,
-            ledger=ledger,
-            patient_examination_uuid=patient_examination_uuid,
+        normalized_reported_findings = self._validated_findings(
+            p_examination, ledger, patient_examination_uuid
         )
+        validator = self.kb.unit_validator[validator_name]
         return evaluate_unit_validator_runtime(
             validator,
             units=self.kb.unit,
@@ -399,16 +361,8 @@ class KnowledgeBaseReporting:
         patient_examination_uuid: str | None = None,
         language: RuntimeValidationLanguage = DEFAULT_LANGUAGE,
     ) -> ExaminationValidatorExecutionDataDict:
-        if p_examination is not None:
-            self.kb.assert_examination_admissibility(p_examination)
-        elif ledger is not None and patient_examination_uuid is not None:
-            self.kb.assert_examination_admissibility(
-                ledger.patient_examinations[patient_examination_uuid]
-            )
-        normalized_reported_findings = self._normalized_runtime_findings_for_validation(
-            p_examination=p_examination,
-            ledger=ledger,
-            patient_examination_uuid=patient_examination_uuid,
+        normalized_reported_findings = self._validated_findings(
+            p_examination, ledger, patient_examination_uuid
         )
         template = ReportTemplate.model_validate(
             {

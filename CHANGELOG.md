@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- Python callers of `export_report_template` can distinguish a missing template
+  (`KeyError`) from an unpublished or unready one (`ReportTemplateStatusError`,
+  a `ValueError` subclass). The public report endpoints still return HTTP 404
+  when a published template is unavailable.
+
 - Host catalogues moved from `data/terminology/` to `data/reference_data/`.
   Retained bundles moved from `data/terminology/versions/` or `data/versions/` to `data/release_archive/`.
   Study setup documents moved from `data/study_metadata/` to `data/studies/`.

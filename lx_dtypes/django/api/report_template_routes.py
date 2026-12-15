@@ -10,6 +10,7 @@ from lx_dtypes.django.api.route_registry import ResponseRoutes
 from lx_dtypes.language import DEFAULT_LANGUAGE
 from lx_dtypes.models.contracts import KnowledgeBaseContract
 from lx_dtypes.models.interface.KnowledgeBase import SemanticAdmissibilityError
+from lx_dtypes.models.interface.KnowledgeBaseReporting import ReportTemplateStatusError
 from lx_dtypes.models.interface.ReportTemplateCompiler import ReportTemplateCompiler
 from lx_dtypes.models.interface.ReportTemplateValidator import ReportTemplateValidator
 from lx_dtypes.models.knowledge_base.report_template.ReportConceptCoverageBuilder import (
@@ -306,7 +307,7 @@ def register_report_template_routes(
                 module_name=module_name,
                 version=require_version(version),
             )
-        except KeyError as exc:
+        except (KeyError, ReportTemplateStatusError) as exc:
             raise HttpError(
                 404,
                 f"Published report template '{template_name}' not found in module '{module_name}'.",
@@ -508,15 +509,13 @@ def register_report_template_routes(
                 validation=validation,
             ).model_dump(mode="json")
             return api.create_response(request, response, status=200)
-        except SemanticAdmissibilityError as exc:
-            raise HttpError(422, str(exc)) from exc
-        except ValueError as exc:
-            raise HttpError(422, str(exc)) from exc
-        except KeyError as exc:
+        except (KeyError, ReportTemplateStatusError) as exc:
             raise HttpError(
                 404,
                 f"Published report template '{template_name}' not found in module '{module_name}'.",
             ) from exc
+        except ValueError as exc:
+            raise HttpError(422, str(exc)) from exc
 
     @api.get("/patient-examinations/{patient_examination_id}/dtypes-record/")
     def get_patient_examination_dtypes_record(
@@ -660,15 +659,13 @@ def register_report_template_routes(
                 validation=validation,
             ).model_dump(mode="json")
             return api.create_response(request, response, status=200)
-        except SemanticAdmissibilityError as exc:
-            raise HttpError(422, str(exc)) from exc
-        except ValueError as exc:
-            raise HttpError(422, str(exc)) from exc
-        except KeyError as exc:
+        except (KeyError, ReportTemplateStatusError) as exc:
             raise HttpError(
                 404,
                 f"Published report template '{template_name}' not found in module '{module_name}'.",
             ) from exc
+        except ValueError as exc:
+            raise HttpError(422, str(exc)) from exc
 
     @api.get("/report-templates/{module_name}/{template_name}/validate-definition")
     def validate_report_template_definition(

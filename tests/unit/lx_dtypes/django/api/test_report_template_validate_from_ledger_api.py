@@ -355,8 +355,10 @@ def test_validate_report_template_runtime_from_ledger_not_found(
     assert "PatientExamination '999999' not found." in response.content.decode()
 
 
-def test_validate_report_template_runtime_from_ledger_success(
+@pytest.mark.parametrize("published", [True, False])
+def test_validate_report_template_runtime_from_ledger(
     monkeypatch: Any,
+    published: bool,
 ) -> None:
     class _Exam:
         name = "star_upper_gi_endoscopy"
@@ -386,6 +388,12 @@ def test_validate_report_template_runtime_from_ledger_success(
             return {"config": {"name": "report_template_examples", "version": "0.1.0"}}
 
         def export_report_template(self, name: str) -> dict[str, Any]:
+            from lx_dtypes.models.interface.KnowledgeBaseReporting import (
+                ReportTemplateStatusError,
+            )
+
+            if not published:
+                raise ReportTemplateStatusError(name)
             return {
                 "name": name,
                 "version": "1.0.0",
@@ -445,6 +453,9 @@ def test_validate_report_template_runtime_from_ledger_success(
         secure=True,
     )
 
+    if not published:
+        assert response.status_code == 404
+        return
     assert response.status_code == 200
     payload = response.json()
     assert payload["template_name"] == "star_upper_gi_main"

@@ -72,7 +72,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Upload test results to Codecov
-        if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request') }}
+        if: ${{ !cancelled() && hashFiles('junit.xml') != '' && (github.event_name == 'push' || github.event_name == 'pull_request') }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}

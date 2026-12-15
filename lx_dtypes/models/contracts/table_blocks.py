@@ -7,8 +7,10 @@ Version 1.0 mappings select one table whose header is ``TableSource.header_row``
 Two directions:
 
 * :class:`TableLayout` is what a host returns when it inspects an uploaded
-  document: sheets, detected blocks and column profiles. It never contains data
-  cells, title or note text, or key-value values; those can identify patients.
+  document. By default it contains sheets, detected blocks and column profiles.
+  Only explicitly requested columns may include distinct cell values in
+  ``values``. Treat those results as potentially identifying data. Layouts
+  exclude title and note text and the values of key-value blocks.
 * :class:`TableBlockSelector`, :class:`TableContextBlock` and
   :class:`TableRecordShape` are what a researcher stores in a mapping after
   confirming a block. Selectors use the header anchor, not detected ranges, so a

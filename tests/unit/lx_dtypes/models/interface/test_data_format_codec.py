@@ -313,3 +313,51 @@ def test_import_errors_neither_quote_nor_chain_content() -> None:
         load_record(Measurement, b'{"code": "Jane Doe", "score": "high"}', "json")
     assert "Jane Doe" not in str(invalid.value)
     assert invalid.value.__cause__ is None and invalid.value.__suppress_context__
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
+def test_tsv_skips_blank_lines_but_keeps_fields(newline: bytes) -> None:
+    content = newline.join(
+        [b"", b"code\tscore", b"", b"  x  \t", b"", b"b\t1", b"", b""]
+    )
+    assert load_records(Measurement, content, "tsv") == [
+        Measurement(code="  x  "),
+        Measurement(code="b", score=1.0),
+    ]
+
+
+def test_failed_export_cleans_up_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "export.json"
+    target.write_bytes(b"original")
+
+    def fail_sync(fd: int) -> None:
+        raise OSError("sync failed")
+
+    monkeypatch.setattr(
+        "lx_dtypes.models.interface.data_formats.codec.os.fsync", fail_sync
+    )
+    with pytest.raises(OSError, match="sync failed"):
+        write_records(Sample, SAMPLES, target, overwrite=True)
+    assert target.read_bytes() == b"original"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.parametrize(
+    "code_point", [0, 8, 11, 12, 14, 31, 0xD800, 0xDFFF, 0xFFFE, 0xFFFF]
+)
+def test_xml_rejects_forbidden_code_points(code_point: int) -> None:
+    from lx_dtypes.models.interface.data_formats._markup import MarkupError, _escape
+
+    with pytest.raises(MarkupError, match="XML 1.0"):
+        _escape(chr(code_point), attribute=False)
+
+
+def test_xml_preserves_valid_boundary_characters() -> None:
+    from lx_dtypes.models.interface.data_formats._markup import _escape
+
+    assert (
+        _escape("\t\n\r \ud7ff\ue000\ufffd\U00010000", attribute=False)
+        == "\t\n&#13; \ud7ff\ue000\ufffd\U00010000"
+    )

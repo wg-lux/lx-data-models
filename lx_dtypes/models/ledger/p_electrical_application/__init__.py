@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from .Django import PElectricalApplicationDjango, PElectricalCurveComparisonDjango
 
     l_p_electrical_application_django_lookup: LPElectricalApplicationDjangoLookupType
-    type l_p_electrical_application_django_models = (
+    l_p_electrical_application_django_models = (
         PElectricalApplicationDjango | PElectricalCurveComparisonDjango
     )
 

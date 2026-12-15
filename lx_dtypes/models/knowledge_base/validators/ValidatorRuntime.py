@@ -285,7 +285,7 @@ def _evaluate_occurrences(
                     if missing
                     else "missing_required_reference"
                 )
-                key = "missing_required_classification"
+                key = code
                 args = {**labels, "requirements": ", ".join(missing or references)}
                 details["missing_classifications"] = missing
             elif kind == "classification":
