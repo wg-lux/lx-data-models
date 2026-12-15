@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used by the Django and package tests remains importable.
 - Limit `pandera` to versions before 0.31. Newer versions reject valid
   DataFrame exports, so a fresh install of 0.9.1 could fail on export.
+- Limit `bibtexparser` to 1.x, which `scripts/bib_to_yaml.py` needs.
 
 ## [0.9.1] - 2026-12-15
 

@@ -13,7 +13,7 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
 dependencies = [
-  "bibtexparser>=1.4.0",
+  "bibtexparser>=1.4.0,<2",
   "django>=6.0",
   "django-ninja>=1.5.3",
   "django-stubs[compatible-mypy]>=5.2.8",
