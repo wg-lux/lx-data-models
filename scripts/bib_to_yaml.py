@@ -8,15 +8,23 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
 import bibtexparser  # type: ignore[import]
+from bibtexparser.bibdatabase import BibDatabase  # type: ignore[import]
 import yaml
 from bibtexparser.bparser import BibTexParser  # type: ignore[import]
 from bibtexparser.customization import convert_to_unicode  # type: ignore[import]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE = (
-    REPO_ROOT / "lx_dtypes" / "data" / "terminology" / "citations" / "sample_references.bib"
+    REPO_ROOT
+    / "lx_dtypes"
+    / "data"
+    / "terminology"
+    / "citations"
+    / "sample_references.bib"
 )
-DEFAULT_TARGET_DIR = REPO_ROOT / "lx_dtypes" / "data" / "terminology" / "citations" / "data"
+DEFAULT_TARGET_DIR = (
+    REPO_ROOT / "lx_dtypes" / "data" / "terminology" / "citations" / "data"
+)
 DEFAULT_OUTPUT_NAME = "sample_references.yaml"
 
 MONTH_LOOKUP = {
@@ -180,14 +188,12 @@ def load_bib_entries(source: Path) -> List[Dict[str, Any]]:
     parser = BibTexParser(common_strings=True)
     parser.customization = convert_to_unicode  # type: ignore[attr-defined]
     with source.open("r", encoding="utf-8") as handle:
-        database: bibtexparser.bibdatabase.BibDatabase = bibtexparser.load(
-            handle, parser=parser
-        )  # type: ignore[attr-defined]
+        database: BibDatabase = bibtexparser.load(handle, parser=parser)
 
     entries: List[Dict[str, Any]] = []
 
     assert isinstance(entries, list)
-    for entry in database.entries:  # type: ignore[attr-defined]
+    for entry in database.entries:
         assert isinstance(entry, dict)
         for k, _ in entry.items():  # type: ignore[attr-defined]
             assert isinstance(k, str)

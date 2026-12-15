@@ -1,17 +1,25 @@
 from collections.abc import Mapping
 from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from lx_dtypes.factories import str_unknown_factory
 from lx_dtypes.models.base.app_base_model.pydantic.KnowledgebaseBaseModel import (
     KnowledgebaseBaseModel,
+)
+from lx_dtypes.models.contracts.report_rules import (
+    FindingsValidatorComparatorLiteral,
 )
 from lx_dtypes.models.knowledge_base.validators.FindingsValidatorDataDict import (
     FindingsValidatorConditionDataDict,
     FindingsValidatorDataDict,
     FindingsValidatorOperatorLiteral,
     FindingsValidatorQueryDataDict,
+)
+from lx_dtypes.models.knowledge_base.validators.QueryNormalization import (
+    align_query,
+    normalize_query_defaults,
+    validate_operator_condition,
 )
 from lx_dtypes.models.knowledge_base.validators.ValidatorRequirementReference import (
     ValidatorRequirementReference,
@@ -20,6 +28,7 @@ from lx_dtypes.models.knowledge_base.validators.ValueTypes import (
     ValidationParams,
     ValidationScalar,
 )
+from lx_dtypes.models.model import DtypesModel
 
 FindingsValidatorOperator = Literal[
     "exists",
@@ -110,21 +119,7 @@ def _normalize_value_with_alias(
     raise ValueError(f"Unsupported {field_name} '{raw_value}'. Allowed: {allowed}")
 
 
-FindingsValidatorComparatorLiteral = Literal[
-    "eq",
-    "ne",
-    "gt",
-    "gte",
-    "lt",
-    "lte",
-    "in",
-    "not_in",
-]
-
-
-class FindingsValidatorConditionClause(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class FindingsValidatorConditionClause(DtypesModel):
     classification: str
     comparator: FindingsValidatorComparatorLiteral = "eq"
     value: ValidationScalar | None = None
@@ -169,15 +164,11 @@ class FindingsValidatorConditionClause(BaseModel):
         return ()
 
 
-class FindingsValidatorRequiredClassification(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class FindingsValidatorRequiredClassification(DtypesModel):
     classification: str
 
 
-class FindingsValidatorCondition(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class FindingsValidatorCondition(DtypesModel):
     any: list[FindingsValidatorConditionClause] = Field(default_factory=list)
     all: list[FindingsValidatorConditionClause] = Field(default_factory=list)
     then_requires: list[ValidatorRequirementReference] = Field(default_factory=list)
@@ -195,9 +186,7 @@ class FindingsValidatorCondition(BaseModel):
         return cast(FindingsValidatorConditionDataDict, self.model_dump(mode="python"))
 
 
-class FindingsValidatorQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class FindingsValidatorQuery(DtypesModel):
     finding: str | None = None
     operator: FindingsValidatorOperatorLiteral = "exists"
     params: ValidationParams = Field(default_factory=dict)
@@ -214,16 +203,7 @@ class FindingsValidatorQuery(BaseModel):
 
     @model_validator(mode="after")
     def validate_operator_semantics(self) -> "FindingsValidatorQuery":
-        if self.operator == "condition":
-            if self.condition is None:
-                raise ValueError(
-                    "operator 'condition' requires a populated `condition` block."
-                )
-            return self
-        if self.condition is not None:
-            raise ValueError(
-                f"operator '{self.operator}' does not allow a `condition` block."
-            )
+        validate_operator_condition(self.operator, self.condition)
         return self
 
     @property
@@ -232,6 +212,16 @@ class FindingsValidatorQuery(BaseModel):
 
 
 class FindingsValidator(KnowledgebaseBaseModel[FindingsValidatorDataDict]):
+    """Knowledge-base rule that checks whether a finding was reported.
+
+    Attributes:
+        query: Optional sub-query restricting which occurrences are checked.
+        finding: Name of the finding to look for.
+        operator: ``"exists"`` requires at least one occurrence, ``"missing"``
+            requires none, and ``"condition"`` evaluates the query's condition
+            on each occurrence.
+    """
+
     query: FindingsValidatorQuery = Field(default_factory=FindingsValidatorQuery)
     finding: str = Field(default_factory=str_unknown_factory)
     operator: FindingsValidatorOperatorLiteral = "exists"
@@ -248,34 +238,17 @@ class FindingsValidator(KnowledgebaseBaseModel[FindingsValidatorDataDict]):
     @model_validator(mode="before")
     @classmethod
     def normalize_query_defaults(cls, value: object) -> object:
-        if not isinstance(value, Mapping):
-            return value
-        data = dict(value)
-        query_raw = data.get("query")
-        query = dict(query_raw) if isinstance(query_raw, Mapping) else {}
-        if "finding" not in data and "finding" in query:
-            data["finding"] = query["finding"]
-        if "operator" not in data and "operator" in query:
-            data["operator"] = query["operator"]
-        if "finding" in data and "finding" not in query:
-            query["finding"] = data["finding"]
-        if "operator" in data and "operator" not in query:
-            query["operator"] = data["operator"]
-        data["query"] = query
-        return data
+        return normalize_query_defaults(
+            value, FindingsValidatorQuery, ("finding", "operator")
+        )
 
     @model_validator(mode="after")
     def validate_query_alignment(self) -> "FindingsValidator":
-        if self.query.finding is None:
-            self.query.finding = self.finding
-        if self.query.finding != self.finding:
-            raise ValueError(
-                "query.finding must match the top-level `finding` value for a validator."
-            )
-        if self.query.operator != self.operator:
-            raise ValueError(
-                "query.operator must match the top-level `operator` value for a validator."
-            )
+        self.query = align_query(
+            self.query,
+            {"finding": self.finding, "operator": self.operator},
+            suffix=" for a validator",
+        )
         return self
 
     @classmethod

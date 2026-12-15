@@ -1,0 +1,30 @@
+version: 1
+tier: package
+path: rust/src/models/knowledge_base/report_template/report_concept_coverage_builder
+parent: ../../../structure.yml
+summary: Rust port of the report concept coverage builder's evidence and status decisions.
+responsibilities:
+- Resolve ordered evidence paths from ledger findings and classification choices.
+- Apply concept applicability, validator results, and authored value constraints.
+boundaries:
+- The Python model owns schemas, provenance serialisation, and response construction.
+entrypoints:
+- name: Coverage engine
+  file: mod.rs
+  purpose: Determine coverage from a typed concept and ledger evidence.
+- name: Python adapter
+  file: python.rs
+  purpose: Supply CPython container and scalar semantics to the Rust comparison.
+dependencies:
+  internal: []
+  external:
+  - PyO3 for the CPython extension
+submodules: []
+contracts:
+- name: Python entry point
+  doc: ../../../../../../lx_dtypes/models/knowledge_base/report_template/ReportConceptCoverageBuilder.py
+tests:
+  directory: ../../../../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test report_concept_coverage_builder
+files:
+- evidence.rs

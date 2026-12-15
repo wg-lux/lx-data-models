@@ -6,10 +6,13 @@ import json
 from hashlib import sha256
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
+
+from lx_dtypes.models.model import StrictContractModel
 
 from .ai_dataset import AIDataSetCreateContract
 from .cohort_definition import CohortDefinitionFields
+from .core_concepts import CoreConceptBase, FindingTagName
 
 DefinitionId = Annotated[
     str, Field(min_length=1, max_length=128, pattern=r"^[a-z][a-z0-9_]*$")
@@ -32,9 +35,7 @@ class StudyCohortDefinition(CohortDefinitionFields):
         return self
 
 
-class StudySetupDefinition(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
+class StudySetupDefinition(StrictContractModel):
     schema_version: Literal["1.0"]
     definition_id: DefinitionId
     definition_version: Annotated[
@@ -43,15 +44,30 @@ class StudySetupDefinition(BaseModel):
     datasets: list[StudyDatasetDefinition] = Field(default_factory=list, max_length=500)
     cohorts: list[StudyCohortDefinition] = Field(default_factory=list, max_length=500)
 
+    finding_tags: dict[
+        FindingTagName,
+        Annotated[
+            list[FindingTagName],
+            Field(min_length=1),
+            AfterValidator(CoreConceptBase.validate_tags),
+        ],
+    ] = Field(default_factory=dict, exclude_if=lambda tags: not tags)
+
     @property
     def content_sha256(self) -> str:
         payload = self.model_dump(mode="json")
-        # Adding optional analysis authoring must not change the identity of
-        # already imported setup documents that contain no analysis definitions.
+        # Adding optional analysis or text-extraction authoring must not change
+        # the identity of already imported setup documents that contain none.
         for cohort in payload["cohorts"]:
             metadata = cohort["study_metadata"]
-            if not metadata["analysis_definitions"]:
-                metadata.pop("analysis_definitions")
+            for optional in (
+                "analysis_definitions",
+                "text_extraction",
+                "classification_text_extraction",
+                "label_presentation",
+            ):
+                if not metadata[optional]:
+                    metadata.pop(optional)
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -74,14 +90,12 @@ class StudySetupDefinition(BaseModel):
         return self
 
 
-class StudySetupImportRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class StudySetupImportRequest(StrictContractModel):
     yaml: str = Field(max_length=1_048_576)
     mode: Literal["validate", "dry_run", "import"] = "validate"
 
 
-class StudySetupImportReceipt(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class StudySetupImportReceipt(StrictContractModel):
     definition: StudySetupDefinition
     datasets: dict[str, Annotated[int, Field(gt=0)]]
     cohorts: dict[str, Annotated[int, Field(gt=0)]]
@@ -101,8 +115,7 @@ class StudySetupImportReceipt(BaseModel):
         return self
 
 
-class StudySetupImportResult(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class StudySetupImportResult(StrictContractModel):
     status: Literal["planned", "created", "unchanged"]
     definition_id: DefinitionId
     definition_version: str

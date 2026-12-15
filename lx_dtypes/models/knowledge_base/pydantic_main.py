@@ -1,16 +1,10 @@
-from .reference_catalog import (
-    KbReferenceCatalogLookupType,
-    ReferenceCatalog,
-    ReferenceCatalogDataDict,
-)
-
 """Pydantic-only knowledge-base model aggregation.
 
 This module deliberately excludes every Django model so consumers can import the
 official :class:`KnowledgeBase` type without configuring Django settings.
 """
 
-from typing import Literal, TypeAlias, Union
+from typing import Literal, TypeAlias, Union, get_args
 
 from .center.center_employee_list import (
     CenterEmployeeList,
@@ -40,6 +34,11 @@ from .classification_choice_descriptor import (
     kb_classification_choice_descriptor_ddicts,
     kb_classification_choice_descriptor_lookup,
     kb_classification_choice_descriptor_models,
+)
+from .electrical_curve_profile import (
+    ElectricalCurveProfile,
+    ElectricalCurveProfileDataDict,
+    KbElectricalCurveProfileLookupType,
 )
 from .examination import (
     KbExaminationLookupType,
@@ -71,6 +70,11 @@ from .intervention import (
     kb_intervention_lookup,
     kb_intervention_models,
 )
+from .reference_catalog import (
+    KbReferenceCatalogLookupType,
+    ReferenceCatalog,
+    ReferenceCatalogDataDict,
+)
 from .report_template import (
     KbReportTemplateLookupType,
     kb_report_template_ddicts,
@@ -78,6 +82,11 @@ from .report_template import (
     kb_report_template_models,
 )
 from .study_preset import KbStudyPresetLookupType, StudyPreset, StudyPresetDataDict
+from .time_reference import (
+    KbTimeReferenceLookupType,
+    TimeReference,
+    TimeReferenceDataDict,
+)
 from .unit import (
     KbUnitLookupType,
     kb_unit_ddicts,
@@ -87,6 +96,8 @@ from .unit import (
 
 
 class KnowledgeBaseModelsLookupType(
+    KbTimeReferenceLookupType,
+    KbElectricalCurveProfileLookupType,
     KbCenterEmployeeListLookupType,
     KbStudyPresetLookupType,
     KbReferenceCatalogLookupType,
@@ -106,6 +117,8 @@ class KnowledgeBaseModelsLookupType(
 
 
 knowledge_base_models_lookup = KnowledgeBaseModelsLookupType(
+    TimeReference=TimeReference,
+    ElectricalCurveProfile=ElectricalCurveProfile,
     CenterEmployeeList=CenterEmployeeList,
     StudyPreset=StudyPreset,
     ReferenceCatalog=ReferenceCatalog,
@@ -123,6 +136,8 @@ knowledge_base_models_lookup = KnowledgeBaseModelsLookupType(
 )
 
 KB_MODELS: TypeAlias = Union[
+    TimeReference,
+    ElectricalCurveProfile,
     StudyPreset,
     ReferenceCatalog,
     CenterEmployeeList,
@@ -140,6 +155,8 @@ KB_MODELS: TypeAlias = Union[
 ]
 
 KB_DDICTS: TypeAlias = Union[
+    TimeReferenceDataDict,
+    ElectricalCurveProfileDataDict,
     StudyPresetDataDict,
     ReferenceCatalogDataDict,
     CenterEmployeeListDataDict,
@@ -156,17 +173,22 @@ KB_DDICTS: TypeAlias = Union[
     kb_report_template_ddicts,
 ]
 
+# Single source of the family names, in dependency (load/export) order.
 KB_MODEL_NAMES_LITERAL = Literal[
+    "TimeReference",
+    "ElectricalCurveProfile",
     "CenterEmployeeList",
     "StudyPreset",
     "ReferenceCatalog",
+    "InformationSourceType",
+    "InformationSource",
+    "Citation",
     "UnitType",
     "Unit",
     "ClassificationChoiceDescriptor",
     "ClassificationChoice",
     "ClassificationType",
     "Classification",
-    "Citation",
     "InterventionType",
     "Intervention",
     "FindingType",
@@ -175,8 +197,6 @@ KB_MODEL_NAMES_LITERAL = Literal[
     "Indication",
     "ExaminationType",
     "Examination",
-    "InformationSourceType",
-    "InformationSource",
     "ReportTemplateSection",
     "ReportFinding",
     "ClassificationValidator",
@@ -187,36 +207,10 @@ KB_MODEL_NAMES_LITERAL = Literal[
     "ReportTemplate",
 ]
 
-KB_MODEL_NAMES_ORDERED: list[KB_MODEL_NAMES_LITERAL] = [
-    "CenterEmployeeList",
-    "StudyPreset",
-    "ReferenceCatalog",
-    "InformationSourceType",
-    "InformationSource",
-    "Citation",
-    "UnitType",
-    "Unit",
-    "ClassificationChoiceDescriptor",
-    "ClassificationChoice",
-    "ClassificationType",
-    "Classification",
-    "InterventionType",
-    "Intervention",
-    "FindingType",
-    "Finding",
-    "IndicationType",
-    "Indication",
-    "ExaminationType",
-    "Examination",
-    "ReportTemplateSection",
-    "ReportFinding",
-    "ClassificationValidator",
-    "InterventionValidator",
-    "UnitValidator",
-    "FindingsValidator",
-    "ExaminationValidator",
-    "ReportTemplate",
-]
+KB_MODEL_NAMES_ORDERED: list[KB_MODEL_NAMES_LITERAL] = list(
+    get_args(KB_MODEL_NAMES_LITERAL)
+)
+
 
 __all__ = [
     "KB_DDICTS",

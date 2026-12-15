@@ -31,17 +31,23 @@ participation to keep the community safe and productive.
    git remote add upstream https://github.com/wg-lux/lx-data-models.git
    ```
 
-2. **Install the development environment** with Python 3.12 and `uv`
+2. **Install the development environment** with Python 3.12, `uv`, Rust,
+   and a C linker on Linux or macOS.
 
    ```bash
    uv sync --extra dev
    ```
 
+   With Nix/devenv, run `direnv allow` followed by
+   `devenv tasks run agent:sync`. This explicitly installs the locked development
+   and documentation dependencies. Shell entry and reload reuse the existing
+   environment; sync only when no tests or workers are using it.
+
 3. **Keep your branch updated**
 
    ```bash
    git fetch upstream
-   git rebase upstream/main
+   git rebase upstream/prototype
    ```
 
 ## Development Workflow
@@ -64,6 +70,14 @@ and free of patient data, credentials, and machine-local paths.
 See the [package boundary guide](docs/guides/package_boundary.md) for the full
 contract. Before authoring terminology YAML, read the
 [package structure guide](docs/guides/dtypes-package-structure.md).
+
+### Changing Shipped Terminology
+
+Published `module@version` releases in `lx_dtypes/data/` never change in place.
+Check the catalog with `uv run python scripts/kb_catalog.py status`, and publish
+changes with `uv run python scripts/kb_catalog.py new-version <module> <next-version>`.
+See [Terminology releases](docs/guides/terminology-releases.md) for the workflow
+and a reference of integrity errors.
 
 ## Pre-commit Hooks (optional but recommended)
 
@@ -103,37 +117,45 @@ The development environment includes the documentation dependencies.
    uv run python scripts/lint_structure.py
    ```
 2. Update `CHANGELOG.md` under `Unreleased` for user-visible changes.
-3. Push your branch and open a pull request against `wg-lux:main`.
+3. Push your branch and open a pull request against `wg-lux:prototype`. See the
+   [branching strategy](BRANCHING.md).
 4. Describe the problem, resulting behavior, and checks run in the PR template.
    Include any failures or checks you could not run.
 5. Work with reviewers to resolve feedback.
 
 ## Release Checklist
 
-1. Confirm `CHANGELOG.md` lists the new version and highlights key changes.
-2. Bump the version in `pyproject.toml`.
-3. Tag the release (`git tag vX.Y.Z && git push origin vX.Y.Z`).
-4. Build artifacts and upload:
+The source distribution contains `lx_dtypes/`, the compatibility module
+`lx_kb_lint.py`, and release metadata (project configuration, README, license,
+changelog, and citation), plus Hatch's `.gitignore` build input. The wheel
+contains the library, compatibility module, and wheel metadata. Tests, documentation sources, demo data, host scaffolding,
+and development environments stay in the repository. Packaged terminology,
+setup templates, migrations, and `py.typed` remain part of the library.
+
+1. Run the quality checks above and confirm `CHANGELOG.md` describes the release.
+2. Set the intended version in every release file:
    ```bash
-   rm -rf dist
-   python -m build
-   twine check dist/*
-   twine upload --repository testpypi dist/*
-   twine upload dist/*
+   uv run lx-dtypes-release prepare X.Y.Z
    ```
-5. Alternatively, trigger the `Publish` GitHub Action (release event or manual
-   dispatch) once Trusted Publishers are configured for TestPyPI/PyPI and the
-   `testpypi`/`pypi` environments are approved. The workflow builds packages,
-   uploads to TestPyPI, then PyPI for tagged releases—no API tokens required.
-6. Announce in the relevant channels and update documentation badges.
-
-Shortcut commands:
-
-```bash
-lx-dtypes-release prepare 0.1.2
-lx-dtypes-release build
-git tag v0.1.2 && git push origin v0.1.2
-```
+   This updates `pyproject.toml`, `CITATION.cff` (version and
+   `date-released`, today unless you pass `--release-date YYYY-MM-DD`), and
+   `uv.lock`. It renames an `## [Unreleased]` section of `CHANGELOG.md` to the
+   new version but never writes release notes for you. Knowledge-base module
+   versions are independent and stay unchanged. Check consistency at any time
+   with `uv run lx-dtypes-release check-version`; the test suite runs the same
+   check.
+3. Build and validate the artifacts:
+   ```bash
+   uv run lx-dtypes-release build
+   ```
+   This checks archive boundaries, migration and terminology integrity, report
+   templates, and metadata. CI runs the same checks before release. Only use the
+   two artifacts for the intended version; `dist/` can contain older builds.
+4. Merge the reviewed release pull request into `main`, tag the merge commit
+   with `vX.Y.Z`, and push the tag. Publish its GitHub release to trigger the `Publish` workflow.
+5. The workflow builds and checks a CPython 3.12 manylinux x86-64 wheel,
+   then uses the protected `testpypi` and `pypi` environments and Trusted Publishers.
+   Manual dispatch publishes to TestPyPI only.
 
 To provision a historical KB version for runtime lookup:
 

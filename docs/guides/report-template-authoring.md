@@ -37,7 +37,7 @@ or an incomplete procedure. A field called “success” alone does not define a
 reproducible outcome.
 
 For a worked study specification, see the
-[ColoReg capture and analysis example](coloreg-resection-study.yml). It explains
+[ColoReg capture and analysis example](coloreg-resection-study.md). It explains
 which observations and links support the study and which filters the host
 application must implement separately.
 
@@ -73,8 +73,10 @@ separate numbers. Older packages can contain different questions and rules.
 
 Compare your question list with the existing template. Mark each question as
 “reuse”, “change”, or “add”. Reuse established definitions when their meaning
-matches your protocol. Keep an editable copy under a new study package identity
-when creating a different study; retain the original release for existing data.
+matches your protocol. Keep an editable copy under a new report-template package
+identity when creating a different study; retain the original release for existing
+data. Dataset/cohort setup and analysis definitions remain separate study documents
+under `data/study_metadata`; a reporting-package export does not create them.
 
 The [example package](../../lx_dtypes/data/report_templates/report_template_examples/report_templates.yml)
 shows the file format. The [package guide](dtypes-package-structure.md) provides
@@ -89,8 +91,11 @@ These are the few file terms you need:
 | `finding` | The observation being recorded, such as a polyp or resection attempt |
 | `classification` | A question or measurement about that observation |
 | `classification_choice` | An allowed answer to that question |
+| detail value (`classification_choice_descriptor`) | A number or text that an answer needs, such as a dose in mg; the unit is fixed |
+| `required: true` on a classification | Require an answer on each recorded occurrence of the finding. An explicitly authored validator for the same field takes precedence. |
+| `multiple_allowed: true` | The observation can be recorded several times, such as one entry per drug given |
 | `report_finding` | Which observation and questions this template presents |
-| `report_template_section` | A group of observations shown together |
+| `report_template_section` | A group of observations shown together under one heading |
 | `findings_validator` | A rule that checks the recorded answers |
 | `report_template` | The sections and rules selected for this report |
 | `config.yaml` | The list of files and existing terminology packages to load |
@@ -116,6 +121,7 @@ provide the intended ColoReg release and its dependencies.
 ```yaml
 name: my_study
 version: '0.1.0'
+package_kind: report_templates
 modules: []
 depends_on:
 - coloreg
@@ -136,6 +142,7 @@ resection. It belongs in `report_templates.yml`:
 ```yaml
 - model: report_finding
   name: my_study_resection_questions
+  name_de: Fragen zur Resektion
   finding: coloreg_polyp_resection
   required: false
   multiple_allowed: true
@@ -156,6 +163,7 @@ Below that record, add the section and template to the same file:
 ```yaml
 - model: report_template_section
   name: my_study_resection_section
+  name_de: Resektion
   position: 0
   section_kind: findings
   findings:
@@ -163,6 +171,7 @@ Below that record, add the section and template to the same file:
 
 - model: report_template
   name: my_study_report
+  name_de: Studienbericht
   examination: colonoscopy
   report_sections:
   - my_study_resection_section
@@ -177,7 +186,65 @@ sections, use unique names, increasing positions, and add their names to
 `report_sections`. `required: false` on the observation permits its absence;
 if your protocol requires at least one such observation, add a presence rule.
 
-## 5. Write the checks in ordinary language first
+## 5. Reuse the medication and electrosurgery sections
+
+Two sections are ready-made and shared by all colonoscopy reports. Add them
+instead of writing your own questions:
+
+| Section heading | What staff record | What must be answered |
+| --- | --- | --- |
+| Medikation (Medications) | Whether drugs were given; each drug given | For each drug: name and dose, route, form (bolus or infusion) and time |
+| HF-Chirurgie (Electrosurgery) | Whether high-frequency (HF) current was used; each use | For each use: mode and power setting |
+
+To add them, list both section names in your template and both packages in
+`config.yaml`:
+
+```yaml
+# report_templates.yml
+- model: report_template
+  name: my_study_report
+  examination: colonoscopy
+  report_sections:
+  - my_study_resection_section
+  - report_medications
+  - report_electrosurgery
+```
+
+```yaml
+# config.yaml
+depends_on:
+- report_medications
+- report_electrosurgery
+- coloreg
+```
+
+Read it as: “Show my resection questions, then the medication and electrosurgery
+sections.” The shared sections appear at the end of the report.
+
+Some answers need a value. A bolus needs nothing more, while an infusion also
+needs its flow rate. A power setting needs the number of watts. The application
+asks for the value only when the chosen answer needs one.
+
+By default staff do not have to say whether HF current was used. If your study
+needs that statement in every report, add the ready-made rule
+`elektrochirurgie_status_dokumentiert` under the template's
+`validators.findings_validators`; a complete example is in the
+[sample package](../examples/dtypes_packages/colonoscopy_medication_electrosurgery/report_templates.yml).
+
+Check the result with example records, as in step 7:
+
+| Example record | Expected feedback |
+| --- | --- |
+| Propofol, 120 mg, intravenous, bolus, 10:42 | Complete |
+| Propofol as an infusion, flow rate not entered | The flow rate is missing |
+| Electrosurgery recorded without a power setting | The power setting is missing |
+| Power setting of 900 W | Rejected: above the plausible limit of 400 W |
+| Nothing recorded about electrosurgery | No message, unless your template added the rule above |
+
+The packaged DGVS colonoscopy template (`dgvs_reporting@0.2.0`) already contains
+both sections and is a complete reference.
+
+## 6. Write the checks in ordinary language first
 
 For every rule, specify a trigger and an expected answer. For example:
 **“If a diathermic snare was used, electrosurgery settings must be documented.”**
@@ -207,12 +274,12 @@ of these choices”. The rule name already appears in the template's
 add new rules to `validators.yml`.
 
 Together, these examples form a draft for preview and review. Production use
-also needs the coverage metadata and publication described in step 7.
+also needs the coverage metadata and publication described in step 8.
 A rule can be present in a file without being selected by your template.
 Writing “required when a hot snare is used” in a description alone does not create
 a check. Technical rule names must agree exactly across files.
 
-## 6. Try example records and review the messages
+## 7. Try example records and review the messages
 
 Use invented records to check the draft together with your technical colleague.
 For the snare rule, these are the expected results:
@@ -233,7 +300,7 @@ A warning can mean “we need more information to evaluate this rule”. It does
 not necessarily mean the answer entered was wrong. Other template checks may
 still report missing fields even when this particular rule passes.
 
-## 7. Prepare the study for use
+## 8. Prepare the study for use
 
 Before installation, review these items with the study lead and administrator:
 
@@ -254,6 +321,65 @@ Give the administrator your worksheet, draft files, expected example results,
 and named approval owner. Record the versions used for collection. Publish a
 new version when definitions or rules change, and retain earlier versions so
 historical observations can still be interpreted correctly.
+
+## Verify the handoff to lx-annotate and study analysis
+
+The synthetic [terminology](../examples/dtypes_packages/study_reporting/study_reporting_terms/terminology.yml),
+[report template](../examples/dtypes_packages/study_reporting/report_templates.yml),
+and [study setup](../examples/study_metadata/study_reporting.yml) show the full
+handoff. Clinical owners should review stable concept identifiers, localized
+labels, allowed options, units, bounds, and the intended unit of analysis.
+Use stable `snake_case` identifiers for concepts referenced by reporting.
+Use a classification choice for a fixed answer such as passed or failed and a
+numeric descriptor with a fixed unit for a measurement. Each repeated object
+gets its own finding occurrence. Use explicit outcome choices for the numerator
+and denominator so that an unassessed result stays outside the denominator.
+
+From the repository root, build a validated ZIP with the complete dependency
+closure. The example reuses the millimetre unit from `lx_units`.
+
+```sh
+uv run python - <<'PY'
+from pathlib import Path
+from lx_dtypes.packages import export_package
+
+source = Path("docs/examples/dtypes_packages/study_reporting")
+units = Path("lx_dtypes/data/terminology/lx_units")
+export_package(source / "config.yaml", Path("study_reporting.zip"),
+               input_dirs=[source, units])
+PY
+```
+
+1. With an authorized account in a test lx-annotate installation, import the
+   ZIP in **Settings → Terminology**. Run the host's
+   `import_clinical_reference_data --module study_reporting --module-version 1.0.0`
+   to project the closure into the clinical tables, then activate
+   `study_reporting@1.0.0` for reporting.
+2. Choose the Training report for a pseudonymous training examination with
+   eligible media in an authorized dataset. Record several measured objects.
+   Check a missing diameter on one object while another has a complete
+   measurement. The required-field validator identifies the incomplete
+   occurrence. Save and reopen a complete report to confirm values and units.
+3. Validate and import the separate study YAML through the host's
+   `import_study_setup` workflow with an authorized actor. Link the populated
+   dataset to the saved cohort before running statistics. Saving a report
+   supplies the structured observations. The cohort's linked datasets or
+   imported examinations determine which records can be analyzed.
+4. Preview the cohort and run its saved analysis. The eligibility criterion
+   selects examinations by canonical name. The analysis includes measured
+   objects at least 10 mm and groups them around the 20 mm boundary. An
+   unassessed result stays outside the endpoint denominator. A missing
+   diameter in a stored snapshot is counted as unknown analysis eligibility.
+
+Pin the exact **report package** module and version on both the study terminology
+requirement and its analysis. lx-annotate pins new examinations to the report
+package that supplied the template. The terminology package under
+`depends_on` supplies the definitions referenced by the ledger. Use
+`analysis_definitions[].inclusion` and group rules for classification and
+descriptor filters within the selected examinations. In these rules, `in`
+matches classification choices or text descriptor values, numeric descriptors
+support numeric comparisons, and selection descriptors support `present`.
+See the [study metadata contract](study-metadata.md) for cohort-level filters.
 
 ## Technical reference: where ColoReg feedback comes from
 
@@ -281,7 +407,7 @@ The process is:
    ColoReg currently generates **23** of these, despite an empty
    `validators.classification_validators` list. Implicit rules run only for
    finding types present in the payload; an optional, absent finding does not
-   trigger them.
+   trigger them. Each reported occurrence must carry an evaluable value.
 3. `FindingsCapturePage.vue` in lx-annotate schedules validation after a
    350 ms debounce. `frontend/src/api/reportTemplatesApi.ts` sends the typed
    draft to `POST /report-templates/{module}/{template}/validate?version=...`
@@ -300,8 +426,8 @@ The process is:
    display; the validation panel receives the same result. Separately,
    `fieldMessages()` in the page creates local required-field text from the
    merged finding/template classifications. These messages need no named
-   findings validator. Backend missing classifications are also grouped by
-   finding type, so field feedback can appear on multiple instances of that type.
+   findings validator. The backend result includes an occurrence index within
+   the matching finding type.
 
 To identify a particular issue, inspect the validation response's `code`,
 `validator_kind`, `validator_name`, and `details.occurrence_index` where present.
@@ -315,6 +441,31 @@ This trace describes checked-out source, not a running deployment. Historical
 ColoReg packages differ: `0.2.0` has only the polyp section. Confirm the request
 identity and registered source before comparing a browser response with YAML;
 editing this checkout does not update a host's registered release or cache.
+
+## Technical reference: medication and electrosurgery sections
+
+- `report_medications` has `section_kind: medications`: a patient-sourced
+  `medications` field (the regular medication list) plus the examination findings
+  `endoscopy_medication_status` and repeatable `endoscopy_medication_administration`.
+- `report_electrosurgery` is a normal findings section: optional
+  `endoscopy_electrosurgery_status` and repeatable
+  `endoscopy_electrosurgery_application` with required `electrosurgery_mode` and
+  `electrosurgery_power_setting` (W), and optional activation duration (s),
+  delivered energy (J) and curve comparison. Plausibility limits are technical
+  bounds, not clinical recommendations.
+- Ready-made rules in `report_electrosurgery`: `elektrochirurgie_status_dokumentiert`
+  (findings), `elektrochirurgie_modus_vollstaendig` and
+  `elektrochirurgie_leistung_vollstaendig` (classification, optional precedence).
+- A choice without detail values satisfies a required classification by itself;
+  a choice with detail values also needs each value. Client (lx-annotate
+  `reportingFindingReference.ts`) and server runtime apply the same rule.
+- Measured duration and energy come from a `PElectricalApplication`; the curve
+  comparison choice and its value come from a `PElectricalCurveComparison`
+  (`verdict`, `mean_mahalanobis_squared`). The host performs this mapping; the
+  comparison is a statistical similarity measure, not a clinical judgement. See
+  [electrosurgical measurements](electrosurgical-video-alignment.md#application-curves-and-regression-comparison).
+- `tests/unit/lx_dtypes/test_report_medication_electrosurgery.py` evaluates the
+  sample package with complete, incomplete and implausible records.
 
 ## Technical reference: validation commands
 

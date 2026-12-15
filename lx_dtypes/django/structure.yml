@@ -8,9 +8,13 @@ responsibilities:
 - Expose ORM adapters, migrations, and graph/reporting APIs
 - Integrate shared contracts with configured host services
 boundaries:
+- Route tests and fixtures belong in tests/unit/lx_dtypes/django/api rather than in the installed package.
 - Cross-service payloads use Pydantic contracts rather than ORM models
 - Host applications own authentication policy, deployment, and study provisioning
 entrypoints:
+- name: Electrical and time observation tables
+  file: migrations/0008_electrical_and_time_observations.py
+  purpose: Persist time evidence, electrical application curves and regression comparisons
 - name: Standardized database export
   file: standardized_export.py
   purpose: Read selected querysets and through relations using their configured database aliases
@@ -23,6 +27,9 @@ entrypoints:
 - name: API router
   file: api/main.py
   purpose: Host-mounted API entry point
+- name: Route registration protocols
+  file: api/route_registry.py
+  purpose: Structural registration capabilities used by route registrars with NinjaAPI, Router or test registries.
 dependencies:
   internal:
   - ../models

@@ -23,6 +23,7 @@ from lx_dtypes.models.knowledge_base.validators.ValidatorRuntime import (
     evaluate_classification_validator_runtime,
     evaluate_findings_validator_runtime,
     evaluate_intervention_validator_runtime,
+    evaluate_process_rule,
     evaluate_report_template_validators_runtime,
     evaluate_unit_validator_runtime,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "evaluate_classification_validator_runtime",
     "evaluate_findings_validator_runtime",
     "evaluate_intervention_validator_runtime",
+    "evaluate_process_rule",
     "evaluate_report_template_validators_runtime",
     "evaluate_unit_validator_runtime",
     "export_reported_findings_to_fhir_observations",

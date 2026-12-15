@@ -1,0 +1,9 @@
+# Synthetic names. Owned by the training_staff application_data package; the
+# preset uses it only when it lists training_staff in depends_on.
+- model: center_employee_list
+  name: training_staff
+  name_de: Schulungspersonal (synthetisch)
+  examiners:
+    - center: training_center
+      first_name: Example
+      last_name: Clinician

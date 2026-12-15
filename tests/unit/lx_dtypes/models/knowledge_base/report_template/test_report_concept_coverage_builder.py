@@ -1,6 +1,7 @@
 from typing import Any
 
 import pytest
+import yaml
 
 from lx_dtypes.models.knowledge_base.report_template.ReportConceptCoverageBuilder import (
     _concept_status_and_evidence,
@@ -15,6 +16,7 @@ from lx_dtypes.models.knowledge_base.report_template.ReportTemplateCoverage impo
     ReportTemplateCoverageFindingSelector,
 )
 from lx_dtypes.models.ledger.p_examination.Pydantic import PExamination
+from tests.paths import REPOSITORY_ROOT
 
 
 class _Config:
@@ -283,16 +285,18 @@ def _selector_coverage(findings: list[dict[str, Any]]) -> Any:
     )
 
 
-def _finding_with_choice(choice: str) -> dict[str, Any]:
+def _finding_with_choice(
+    choice: str, *, finding: str = "lesion", classification: str = "severity"
+) -> dict[str, Any]:
     return {
-        "finding": "lesion",
+        "finding": finding,
         "patient_examination": "p-exam",
         "patient_finding_classifications": [
             {
                 "patient_finding": "finding-id",
                 "patient_finding_classification_choices": [
                     {
-                        "classification": "severity",
+                        "classification": classification,
                         "classification_choice": choice,
                         "patient_finding_classifications": "classification-id",
                     }
@@ -795,3 +799,101 @@ def test_selector_without_classification_resolves_relative_path(
     result = _selected_finding_values(payload, selector, path)
 
     assert result == [(("patient_findings", "1"), *expected)]
+
+
+@pytest.mark.parametrize(
+    "case",
+    yaml.safe_load(
+        (REPOSITORY_ROOT / "tests/fixtures/lx_dtypes/report_review.yml").read_text()
+    ),
+)
+def test_assisted_review_tracks_draft_edits_across_domains(
+    case: dict[str, Any],
+) -> None:
+    exam = case["examination"]
+    concept = case["concept"]
+    selector = concept["finding_selector"]
+    template = {
+        **_template(),
+        "name": exam,
+        "examination": exam,
+        "coverage_concepts": [concept],
+    }
+
+    def evaluate(*choices: str):
+        findings = [
+            _finding_with_choice(
+                choice,
+                finding=selector["finding_name"],
+                classification=selector["classification_name"],
+            )
+            for choice in choices
+        ]
+        return build_report_concept_coverage(
+            kb=_KnowledgeBase(),
+            requested_template_name=exam,
+            template_export=template,
+            p_examination=PExamination.model_validate(
+                {
+                    "patient": "synthetic",
+                    "examination": exam,
+                    "patient_findings": findings,
+                }
+            ),
+            validation={"template_name": exam},
+        )
+
+    missing = evaluate()
+    valid = concept["allowed_values"][0]
+    invalid = evaluate(valid, "unlisted")
+    complete = evaluate(valid)
+    for result, action in (
+        (missing, "request_entry"),
+        (invalid, "review_value"),
+        (complete, None),
+    ):
+        items = result.review_items(
+            expected_identity=missing.identity,
+            expected_evidence_digest=result.provenance.evidence_digest,
+        )
+        assert [(item.concept_id, item.review_action) for item in items] == (
+            [(concept["concept_id"], action)] if action else []
+        )
+    assert invalid.concepts[0].evidence_paths[1][:2] == ("patient_findings", "1")
+    with pytest.raises(ValueError, match="evidence digest"):
+        missing.review_items(
+            expected_identity=complete.identity,
+            expected_evidence_digest=complete.provenance.evidence_digest,
+        )
+
+
+@pytest.mark.parametrize("result", [{}, {"ok": None}, {"ok": 1}, {"ok": "false"}])
+def test_review_rejects_malformed_validator_outcomes(result: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="boolean ok"):
+        build_report_concept_coverage(
+            kb=_KnowledgeBase(),
+            requested_template_name="template",
+            template_export=_template(),
+            p_examination=_payload(),
+            validation={
+                "findings_validators": [{"name": "present_validator", **result}]
+            },
+        )
+
+
+@pytest.mark.parametrize("wrong_template", [True, False])
+def test_review_rejects_mixed_reporting_context(wrong_template: bool) -> None:
+    with pytest.raises(
+        ValueError,
+        match="different report template" if wrong_template else "examination",
+    ):
+        build_report_concept_coverage(
+            kb=_KnowledgeBase(),
+            requested_template_name="template",
+            template_export={
+                **_template(),
+                "examination": "exam" if wrong_template else "other",
+            },
+            p_examination=_payload(),
+            validation={"template_name": "other" if wrong_template else "template"},
+        )

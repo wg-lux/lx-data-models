@@ -154,3 +154,16 @@ def test_record_contract_rejects_partial_knowledge_base_identity(
 
     with pytest.raises(ValidationError, match="must be provided together"):
         parse_dtypes_record_persistence_payload(payload)
+
+
+def test_standalone_interventions_are_distinct_from_finding_interventions() -> None:
+    record = _complete_record()
+    record["patient_interventions"] = ["biopsy"]
+    parsed = parse_dtypes_record_persistence_payload(record)
+    assert parsed.patient_interventions == ["biopsy"]
+    assert parsed.model_dump(mode="json")["patient_interventions"] == ["biopsy"]
+    for invalid in ([""], ["biopsy", "biopsy"], [1], "biopsy", None):
+        with pytest.raises(ValidationError):
+            DtypesRecordPersistencePayload.model_validate(
+                {**record, "patient_interventions": invalid}
+            )

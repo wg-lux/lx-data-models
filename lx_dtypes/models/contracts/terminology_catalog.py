@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-from typing import Self
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from lx_dtypes.factories import normalize_missing_text
+from lx_dtypes.models.model import DtypesModel
 
 from .json_types import JsonObject
 
 
-class LocalizedCatalogItem(BaseModel):
+class LocalizedCatalogItem(DtypesModel):
     """Localized semantic identity returned by terminology catalog routes."""
 
     model_config = ConfigDict(
-        extra="forbid",
-        frozen=True,
-        str_strip_whitespace=True,
-        validate_default=True,
+        frozen=True, str_strip_whitespace=True, validate_default=True
     )
 
     id: int = Field(gt=0)
@@ -23,22 +21,18 @@ class LocalizedCatalogItem(BaseModel):
     name_en: str = ""
     description: str | None = None
 
-    @model_validator(mode="after")
-    def guarantee_localized_names(self) -> Self:
-        return self.model_copy(
-            update={
-                "name_de": (
-                    self.name_de
-                    if self.name_de and self.name_de != "unknown"
-                    else self.name
-                ),
-                "name_en": (
-                    self.name_en
-                    if self.name_en and self.name_en != "unknown"
-                    else self.name
-                ),
-            }
-        )
+    @field_validator("name_de", "name_en", mode="before")
+    @classmethod
+    def treat_null_localized_name_as_missing(cls, value: object) -> object:
+        # Host ORM localized-name columns are nullable; NULL means "not
+        # localized" and takes the same fallback as an empty name.
+        return "" if value is None else value
+
+    @field_validator("name_de", "name_en")
+    @classmethod
+    def guarantee_localized_names(cls, value: str, info: ValidationInfo) -> str:
+        # The name may be absent when its own validation failed.
+        return normalize_missing_text(value) or info.data.get("name", "")
 
 
 class ExaminationCatalogDTO(LocalizedCatalogItem):

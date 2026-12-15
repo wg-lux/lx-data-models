@@ -5,10 +5,14 @@ on:
     types:
       - published
   workflow_dispatch:
+    inputs:
+      testpypi:
+        description: Upload the verified artifacts to TestPyPI
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   quality:
@@ -24,62 +28,111 @@ jobs:
       contents: read
 
   build-artifacts:
-    name: Build sdist and wheel
+    name: Build and verify (${{ matrix.os }})
     needs: [quality, documentation]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64
+            manylinux: "2_28"
+          - os: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: "2_28"
+          - os: macos-15-intel
+            target: x86_64
+            manylinux: "off"
+          - os: macos-15
+            target: aarch64
+            manylinux: "off"
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-
-      - name: Install build toolchain
+      - name: Check release version
+        if: github.event_name == 'release'
         run: |
-          python -m pip install --upgrade pip
-          pip install build==1.4.2 twine==7.0.0
+          version=$(python -m lx_dtypes.scripts.release current)
+          test "${GITHUB_REF_NAME#v}" = "$version"
+      - name: Build wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: v1.15.0
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --locked --out dist --interpreter python3.12
+      - name: Install packaging tools
+        run: python -m pip install "maturin==1.15.0" "twine>=6.2,<7"
+      - name: Build source distribution
+        if: matrix.os == 'ubuntu-24.04'
+        run: maturin sdist --out dist
+      - name: Audit distributions
+        run: |
+          python -m twine check --strict dist/*
+          python scripts/verify_wheel.py dist/*.whl
+          python - <<'PY'
+          from pathlib import Path
 
-      - name: Build distribution
-        run: python -m build
+          from lx_dtypes.scripts.release import (
+              read_project_version,
+              verify_knowledge_base_artifacts,
+              verify_migration_artifacts,
+              verify_storage_artifacts,
+              verify_wheel_platform_tags,
+          )
 
-      - name: Check metadata
-        run: twine check dist/*
-
+          root = Path.cwd()
+          artifacts = sorted((root / "dist").iterdir())
+          version = read_project_version()
+          verify_wheel_platform_tags(artifacts)
+          verify_storage_artifacts(version=version, artifacts=artifacts)
+          verify_migration_artifacts(root, version=version, artifacts=artifacts)
+          verify_knowledge_base_artifacts(root, version=version, artifacts=artifacts)
+          PY
       - name: Verify installed wheel report templates
         run: |
-          smoke_venv="${RUNNER_TEMP}/lx-dtypes-wheel-smoke"
-          python -m venv "$smoke_venv"
-          "$smoke_venv/bin/pip" install dist/*.whl
-          (cd "$RUNNER_TEMP" && "$smoke_venv/bin/lx-dtypes-verify-packaged-templates")
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+          python -m venv "$RUNNER_TEMP/wheel-smoke"
+          smoke_python="$RUNNER_TEMP/wheel-smoke/bin/python"
+          "$smoke_python" -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$smoke_python" -I -m lx_dtypes.scripts.verify_packaged_report_templates
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: dist-artifacts
-          path: dist
+          name: dist-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
 
   publish-testpypi:
     name: Upload to TestPyPI
     needs: build-artifacts
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'release' || inputs.testpypi
 
+    permissions:
+      id-token: write
     environment:
       name: testpypi
 
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dist-artifacts
+          pattern: dist-*
+          merge-multiple: true
           path: dist
 
       - name: Publish to TestPyPI
-        uses: pypa/gh-action-pypi-publish@v1.13.0
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist
           repository-url: https://test.pypi.org/legacy/
+          skip-existing: true # A manual rehearsal may already have uploaded this version.
           # Twine 5.x (bundled with the action) cannot parse Metadata-Version 2.4,
           # so rely on the earlier `twine check` step instead.
           verify-metadata: false
@@ -90,17 +143,20 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'release'
 
+    permissions:
+      id-token: write
     environment:
       name: pypi
 
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dist-artifacts
+          pattern: dist-*
+          merge-multiple: true
           path: dist
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@v1.13.0
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist
           # Twine 5.x (bundled with the action) cannot parse Metadata-Version 2.4,

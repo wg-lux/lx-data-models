@@ -57,7 +57,7 @@ def test_semantic_module_names_resolve_in_current_release_scope(tmp_path: Path) 
     current.write_text(
         current.read_text().replace("name: renamed_folder", "name: terms")
     )
-    retained = module(root / "terminology/versions/release/1.0.0", "terms", "[]")
+    retained = module(root / "release_archive/release/1.0.0", "terms", "[]")
     config = module(root / "report_templates", "report", "[]", "depends_on: [terms]\n")
     runtime = DataLoader(input_dirs=[root]).resolved_module_configs("report")
     assert {item.source_file for item in runtime} == {config, current}
@@ -88,11 +88,13 @@ def test_default_scope_is_all_current_packages_and_strict(
 ) -> None:
     current = module(tmp_path / "terminology", "terms", "[]")
     reporting = module(tmp_path / "report_templates", "reporting", "[]")
+    reference = module(tmp_path / "reference_data", "reference", "[]")
+    module(tmp_path / "release_archive", "retained", "[]")
     module(tmp_path / "terminology" / "versions", "old", "[]")
     monkeypatch.setattr(cli, "package_data_root", lambda: tmp_path)
     monkeypatch.setattr("sys.argv", ["ok"])
     args = cli.parse_args()
-    assert set(args.config_paths) == {current, reporting}
+    assert set(args.config_paths) == {current, reporting, reference}
     assert args.strict_aliases and args.strict_mixed_styles and args.fail_on_warnings
 
 
@@ -136,6 +138,34 @@ def test_inherited_reporting_warnings_fail_by_default(
     assert "0 error(s), 1 warning(s)" in output
     assert run(monkeypatch, "--config", str(study), "--no-fail-on-warnings") == 0
     assert "1 warning(s)" in capsys.readouterr().out
+
+
+def test_grouped_runtime_warning_preserves_all_lint_locations(tmp_path: Path) -> None:
+    module(tmp_path, "terms", "- model: finding\n  name: canonical\n")
+    module(
+        tmp_path,
+        "report",
+        "- model: report_finding\n  name: reference\n  finding: canonical\n",
+        "depends_on: [terms]\n",
+    )
+    config = module(
+        tmp_path,
+        "study",
+        "- model: finding\n  name: first\n- model: finding\n  name: second\n",
+        "depends_on: [report]\n",
+    )
+    result = check_kb_package(config)
+    issues = [
+        issue
+        for issue in result.issues
+        if issue.code == "report_template_concept_definition"
+    ]
+    assert len(issues) == 2
+    assert {issue.file for issue in issues} == {config.parent / "records.yml"}
+    assert len({issue.line for issue in issues}) == 2
+    assert all(issue.column == 3 and issue.severity == "warning" for issue in issues)
+    for issue, name in zip(issues, ("first", "second"), strict=True):
+        assert f"'finding' definition '{name}'" in issue.message
 
 
 @pytest.mark.parametrize(
@@ -370,6 +400,14 @@ def test_section_titles_supply_language_coverage(tmp_path: Path) -> None:
     file = tmp_path / "records.yml"
     file.write_text(
         "- model: report_template_section\n  name: section\n  title_de: Abschnitt\n  title_en: Section\n"
+    )
+    # Titles still establish language coverage, but the German display name
+    # of every record, sections included, is name_de.
+    assert [
+        issue.code for issue in lint_kb_yaml_files([file], check_authoring=True)
+    ] == ["missing_german_name"]
+    file.write_text(
+        "- model: report_template_section\n  name: section\n  name_de: Abschnitt\n  title_de: Abschnitt\n  title_en: Section\n"
     )
     assert not lint_kb_yaml_files([file], check_authoring=True)
 

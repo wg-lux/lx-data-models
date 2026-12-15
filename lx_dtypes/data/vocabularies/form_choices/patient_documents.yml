@@ -1,0 +1,42 @@
+# Patient, staff and document choices | StudyVocabulary | load_study_vocabulary
+# Patient and staff forms, media review and PDF document types.
+# Packaged baseline fragment; load_study_vocabulary merges all fragments in a fixed order.
+# Store value as the identifier. Translate de and en. Local edits belong in a deployment
+# override or study_metadata.vocabulary; see docs/guides/study-metadata.md.
+schema_version: '1.0'
+# Form initialization and protocol defaults must stay selectable.
+required:
+  gender: [unknown]
+  name_confirmation: [unknown]
+groups:
+  gender:
+    - {value: male, de: Männlich, en: Male, aliases: ["m", "maennlich", "man", "mann", "männlich"]}
+    - {value: female, de: Weiblich, en: Female, aliases: ["f", "frau", "w", "weiblich", "woman"]}
+    - {value: other, de: Divers, en: Other, aliases: ["d", "divers", "diverse", "x"]}
+    - {value: unknown, de: Unbekannt, en: Unknown, aliases: ["?", "u", "unbekannt"]}
+  document_type:
+    - {value: report, de: Befund, en: Report, selectable: false}
+    - {value: report_draft, de: Befund-Entwurf, en: Draft report}
+    - {value: report_final, de: Finaler Befund, en: Final report}
+    - {value: report_correction, de: Befund-Korrektur, en: Report correction, selectable: false}
+    - {value: histology_draft, de: Histologie-Entwurf, en: Draft histology report}
+    - {value: histology_final, de: Finale Histologie, en: Final histology report}
+    - {value: referral, de: Überweisung, en: Referral, selectable: false}
+    - {value: discharge, de: Entlassbrief, en: Discharge letter, selectable: false}
+  profession:
+    - {value: physician, de: Ärztin/Arzt, en: Physician}
+    - {value: medical_student, de: Medizinstudierende, en: Medical student}
+    - {value: nurse, de: Pflegefachkraft, en: Nurse}
+    - {value: medical_assistant, de: Medizinische Fachassistenz, en: Medical assistant}
+    - {value: medical_informatics, de: Medizininformatik, en: Medical informatics}
+    - {value: non_medical, de: Nichtmedizinisches Personal, en: Non-medical staff}
+  media_type:
+    - {value: video, de: Video, en: Video}
+    - {value: pdf, de: PDF, en: PDF}
+  name_confirmation:
+    - {value: unknown, de: Nicht bewertet, en: Not assessed}
+    - {value: confirmed, de: Keine weiteren Namen vorhanden, en: No further names present}
+    - {value: not_confirmed, de: Weitere Namen nicht ausgeschlossen, en: Additional names possible}
+  validation_tag:
+    - {value: Nochmal Überprüfen, de: Nochmal Überprüfen, en: Review again}
+    - {value: Ausgeschlossen, de: Ausgeschlossen, en: Excluded}

@@ -9,7 +9,7 @@ from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
 
 
 def template() -> str:
-    return files("lx_dtypes").joinpath("data/study_metadata/research.yml").read_text()
+    return files("lx_dtypes").joinpath("data/studies/research.yml").read_text()
 
 
 def test_template_preserves_live_definition_semantics_and_shared_contracts() -> None:
@@ -139,6 +139,27 @@ def test_import_receipt_binds_complete_distinct_persisted_identities() -> None:
             StudySetupImportReceipt.model_validate({**payload, "datasets": invalid})
 
 
+def test_finding_tags_bind_the_setup_digest_and_reject_invalid_names() -> None:
+    raw = template()
+    original = parse_study_setup_yaml(raw)
+    assert (
+        parse_study_setup_yaml(raw + "\nfinding_tags: {}").content_sha256
+        == original.content_sha256
+    )
+    tagged = parse_study_setup_yaml(raw + "\nfinding_tags: {lesion: [flat]}")
+    assert tagged.finding_tags == {"lesion": ["flat"]}
+    assert tagged.content_sha256 != original.content_sha256
+    for invalid in (
+        "{lesion: []}",
+        "{lesion: [flat, flat]}",
+        "{lesion: [' ']}",
+        "{lesion: [' flat']}",
+        "{lesion: [" + "x" * 101 + "]}",
+    ):
+        with pytest.raises(ValidationError):
+            parse_study_setup_yaml(raw + "\nfinding_tags: " + invalid)
+
+
 def test_definition_digest_ignores_yaml_formatting_but_binds_content() -> None:
     definition = parse_study_setup_yaml(template())
     assert (
@@ -151,6 +172,25 @@ def test_definition_digest_ignores_yaml_formatting_but_binds_content() -> None:
         ).content_sha256
         != definition.content_sha256
     )
+
+
+def test_label_presentation_yaml_preserves_legacy_digest_and_binds_new_configuration():
+    definition = parse_study_setup_yaml(template())
+    assert (
+        definition.content_sha256
+        == "965a647e39fdcaef55da183564b4c71cd89d613f90fa9f33dc7c003b77dd89a5"
+    )
+    payload = definition.model_dump(mode="json")
+    payload["cohorts"][0]["study_metadata"]["label_presentation"] = {
+        "locked": True,
+        "labels": [{"name": "low_quality", "display_name": "Low quality"}],
+    }
+    import yaml
+
+    configured = parse_study_setup_yaml(yaml.safe_dump(payload))
+    assert configured.cohorts[0].study_metadata.label_presentation is not None
+    assert configured.cohorts[0].study_metadata.label_presentation.locked is True
+    assert configured.content_sha256 != definition.content_sha256
 
 
 def test_legacy_setup_digest_is_unchanged_without_analysis_definitions() -> None:
@@ -169,9 +209,7 @@ def test_legacy_setup_digest_is_unchanged_without_analysis_definitions() -> None
         "3ba96eba906f554baf9594f6989a49ce8b723a2906729fc55d1774c2efd754e9"
     )
     with_analysis = parse_study_setup_yaml(
-        files("lx_dtypes")
-        .joinpath("data/study_metadata/coloreg_resection.yml")
-        .read_text()
+        files("lx_dtypes").joinpath("data/studies/coloreg_resection.yml").read_text()
     )
     original = with_analysis.content_sha256
     with_analysis.cohorts[1].study_metadata.analysis_definitions[0].name = "changed"

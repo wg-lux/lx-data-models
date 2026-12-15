@@ -1,0 +1,18 @@
+schema_version: coloreg_annotation_mapping_v2
+knowledge_base_module: coloreg
+knowledge_base_version: 0.3.2
+labelset_names: [multilabel_classification_colonoscopy_default]
+labelset_version: 1
+mappings:
+  - label: cold_snare
+    modalities: [segment, frame]
+    finding_name: coloreg_polyp_resection
+    intervention_name: endoscopy_cold_snare_resection_generic
+    classification: coloreg_snare_type
+    choices: [coloreg_snare_cold, coloreg_snare_both]
+  - label: hot_snare
+    modalities: [segment, frame]
+    finding_name: coloreg_polyp_resection
+    intervention_name: endoscopy_diathermic_snare_resection_generic
+    classification: coloreg_snare_type
+    choices: [coloreg_snare_diathermic, coloreg_snare_both]

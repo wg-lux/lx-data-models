@@ -3,16 +3,19 @@
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from lx_dtypes.models.model import FrozenContractModel
 
 from .cohort_definition import CohortDefinitionFields
 from .package_snapshot import PackageSnapshot, restore_package_snapshot
 from .study import StudyDefinition
 from .study_collection import StudyCollectionRecord
+from .study_metadata import StudyTerminologyScope, study_reference_errors
 
 
-class StudyExchangeModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+class StudyExchangeModel(FrozenContractModel):
+    pass
 
 
 class StudyExchangeStudy(StudyExchangeModel):
@@ -77,7 +80,9 @@ class StudyExchangeBundle(StudyExchangeModel):
             (
                 item.identity.knowledge_base_module,
                 item.identity.knowledge_base_version,
-            ): key
+            ): StudyTerminologyScope(
+                knowledge_bases[key], frozenset(item.module_configs)
+            )
             for key, item in snapshots.items()
         }
         if len(by_identity) != len(snapshots):
@@ -131,9 +136,11 @@ class StudyExchangeBundle(StudyExchangeModel):
                     raise ValueError(
                         "study metadata requires its exact package snapshot"
                     )
+            for error in study_reference_errors(definition, by_identity):
+                raise ValueError(f"Study cohort {error}")
             for analysis in definition.analysis_definitions:
                 validate_study_analysis(
                     analysis,
-                    knowledge_bases[by_identity[(analysis.module, analysis.version)]],
+                    by_identity[(analysis.module, analysis.version)].knowledge_base,
                 )
         return self

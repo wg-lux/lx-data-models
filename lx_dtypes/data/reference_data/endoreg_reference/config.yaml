@@ -1,0 +1,13 @@
+name: endoreg_reference
+name_de: EndoReg Referenz
+description: Complete EndoReg application catalogue assembled from three independent packages.
+version: 3.0.0
+medical_field: gastroenterology
+package_kind: application_data
+modules: []
+depends_on:
+- endoreg_host
+- endoreg_annotations
+- endoreg_clinical_reference
+data:
+  files: []

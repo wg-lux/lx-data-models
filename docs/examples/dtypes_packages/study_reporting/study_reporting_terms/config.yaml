@@ -1,0 +1,7 @@
+name: study_reporting_terms
+version: '1.0.0'
+package_kind: terminology
+description: Synthetic concepts for testing structured study capture.
+depends_on: [lx_units]
+data:
+  files: [terminology.yml]

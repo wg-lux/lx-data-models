@@ -4,21 +4,21 @@ from collections.abc import Mapping
 from typing import cast
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
-    RootModel,
     ValidationError,
     field_validator,
     model_validator,
 )
+
+from lx_dtypes.models.model import DtypesModel, DtypesRootModel
 
 from .json_types import JsonObject, JsonValue
 
 type VideoSegmentsPayloadDict = dict[str, list[tuple[int, int]]]
 
 
-class VideoSegmentsPayload(RootModel[VideoSegmentsPayloadDict]):
+class VideoSegmentsPayload(DtypesRootModel[VideoSegmentsPayloadDict]):
     model_config = ConfigDict(strict=True)
 
     @field_validator("root", mode="before")
@@ -67,13 +67,13 @@ class VideoSegmentsPayload(RootModel[VideoSegmentsPayloadDict]):
         return self.root
 
 
-class SegmentAnnotationMetadataInput(BaseModel):
+class SegmentAnnotationMetadataInput(DtypesModel):
     model_config = ConfigDict(extra="ignore")
 
     segment_id: int | None = None
 
 
-class SegmentAnnotationInput(BaseModel):
+class SegmentAnnotationInput(DtypesModel):
     model_config = ConfigDict(extra="ignore")
 
     annotation_type: str = Field(alias="type")
@@ -140,13 +140,12 @@ def _empty_bulk_validation_item_list() -> list[SegmentBulkValidationItem]:
     return []
 
 
-class SegmentCrudPayload(BaseModel):
+class SegmentCrudPayload(DtypesModel):
     model_config = ConfigDict(
-        extra="allow",
-        populate_by_name=True,
-        str_strip_whitespace=True,
+        extra="allow", populate_by_name=True, str_strip_whitespace=True
     )
 
+    study_cohort_id: int | None = Field(default=None, strict=True, gt=0)
     ai_dataset_id: int | None = Field(default=None, ge=1)
     video_id: int | None = Field(default=None, ge=1)
     video_file: int | None = Field(default=None, ge=1)
@@ -205,7 +204,7 @@ class SegmentCrudPayload(BaseModel):
         return payload
 
 
-class SegmentListQuery(BaseModel):
+class SegmentListQuery(DtypesModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     video_id: int | None = Field(default=None, ge=1)
@@ -220,15 +219,16 @@ class SegmentListQuery(BaseModel):
         return _blank_to_none(value)
 
 
-class SegmentBlackenOutsidePayload(BaseModel):
+class SegmentBlackenOutsidePayload(DtypesModel):
     model_config = ConfigDict(extra="ignore")
 
     only_validated: bool = False
 
 
-class SegmentValidationPayload(BaseModel):
+class SegmentValidationPayload(DtypesModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
+    study_cohort_id: int | None = Field(default=None, strict=True, gt=0)
     is_validated: bool = True
     information_source_name: str = "manual_annotation"
     annotator: str | None = None
@@ -278,7 +278,7 @@ class SegmentValidationPayload(BaseModel):
         )
 
 
-class SegmentBulkValidationItem(BaseModel):
+class SegmentBulkValidationItem(DtypesModel):
     model_config = ConfigDict(extra="ignore")
 
     id: int = Field(gt=0)
@@ -317,9 +317,10 @@ class SegmentBulkValidationItem(BaseModel):
         )
 
 
-class SegmentBulkValidationPayload(BaseModel):
+class SegmentBulkValidationPayload(DtypesModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
+    study_cohort_id: int | None = Field(default=None, strict=True, gt=0)
     segment_ids: list[int] = Field(default_factory=_empty_segment_id_list)
     segments: list[SegmentBulkValidationItem] = Field(
         default_factory=_empty_bulk_validation_item_list
@@ -371,7 +372,7 @@ class SegmentBulkValidationPayload(BaseModel):
         return {item.id: item for item in self.segments}
 
 
-class SegmentPredictionImportItem(BaseModel):
+class SegmentPredictionImportItem(DtypesModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     label_name: str | None = None
@@ -410,14 +411,15 @@ class SegmentPredictionImportItem(BaseModel):
         }
 
 
-class SegmentPredictionImportPayload(BaseModel):
+class SegmentPredictionImportPayload(DtypesModel):
     model_config = ConfigDict(extra="ignore")
 
+    study_cohort_id: int | None = Field(default=None, strict=True, gt=0)
     segments: list[SegmentPredictionImportItem] = Field(min_length=1)
     replace_existing: bool = True
 
 
-class SegmentAnnotationEnsurePayload(BaseModel):
+class SegmentAnnotationEnsurePayload(DtypesModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     video_ids: list[int] | None = None
@@ -447,14 +449,16 @@ class SegmentAnnotationEnsurePayload(BaseModel):
 
     @model_validator(mode="after")
     def _validate_ids(self) -> SegmentAnnotationEnsurePayload:
-        for field_name in ("video_ids", "segment_ids"):
-            values = getattr(self, field_name)
-            if values is not None and any(value <= 0 for value in values):
+        for field_name, values in (
+            ("video_ids", self.video_ids),
+            ("segment_ids", self.segment_ids),
+        ):
+            if any(value <= 0 for value in values or ()):
                 raise ValueError(f"{field_name} must contain positive integers")
         return self
 
 
-class SegmentValidationStatusPayload(BaseModel):
+class SegmentValidationStatusPayload(DtypesModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     label_name: str | None = None

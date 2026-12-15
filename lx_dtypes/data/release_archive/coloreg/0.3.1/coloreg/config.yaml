@@ -1,0 +1,13 @@
+name: coloreg
+name_de: ColoReg
+description: ColoReg lesion-linked resection, complications and longitudinal follow-up
+  reporting.
+version: 0.3.1
+medical_field: gastroenterology
+modules: []
+depends_on:
+- report_medications
+- coloreg_terminology
+data:
+  files:
+  - ./report_templates.yml

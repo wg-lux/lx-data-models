@@ -1,0 +1,38 @@
+version: 1
+tier: package
+path: rust/src/models/interface
+parent: ../structure.yml
+summary: Knowledge-base config discovery and module resolution.
+responsibilities:
+- Discover, canonicalize, and sort candidate config files.
+- Resolve config references using root, composition, and dependency context.
+boundaries:
+- Python owns parsing configs and constructing knowledge-base objects.
+entrypoints:
+- name: DataLoader
+  file: data_loader/mod.rs
+  purpose: Resolve the candidate configs and load order for knowledge-base modules.
+- name: Data root selection
+  file: data_roots.rs
+  purpose: Determine the search root for a packaged or authored module config.
+dependencies:
+  internal:
+  - ../../utils
+  external:
+  - PyO3 for the Python config-resolution bindings
+submodules: []
+contracts:
+- name: Python DataLoader
+  doc: ../../../../lx_dtypes/models/interface/DataLoader.py
+- name: Python data roots
+  doc: ../../../../lx_dtypes/models/interface/data_roots.py
+- name: Python module load order
+  doc: ../../../../lx_dtypes/utils/dataloader.py
+- name: Python stub
+  doc: ../../../../lx_dtypes/_rust_core.pyi
+tests:
+  directory: ../../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test data_loader
+files:
+- mod.rs
+- data_loader/python.rs

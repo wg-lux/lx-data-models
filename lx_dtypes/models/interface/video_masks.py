@@ -6,11 +6,11 @@ import yaml
 
 from lx_dtypes.models.contracts.video_masks import VideoMaskProfile
 
-from .data_roots import package_data_root
+from .data_roots import DataCategory
 
 
 def load_video_masks(runtime_root: Path | None = None) -> dict[str, VideoMaskProfile]:
-    roots = [package_data_root() / "video_masks"]
+    roots = [DataCategory.VIDEO_MASKS.packaged_path()]
     if runtime_root is not None:
         roots.append(runtime_root)
     profiles: dict[str, VideoMaskProfile] = {}

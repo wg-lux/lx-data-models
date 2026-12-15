@@ -5,8 +5,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
+from lx_dtypes.models.contracts.report_rules import (
+    ReportTemplateBuilderValidatorCondition,
+)
 from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
 from lx_dtypes.models.knowledge_base.report_template.TemplateReadiness import (
     ReportTemplateLifecycleStatusLiteral,
@@ -15,9 +18,7 @@ from lx_dtypes.models.knowledge_base.report_template.TemplateReadiness import (
 from lx_dtypes.models.knowledge_base.validators.FindingsValidator import (
     FindingsValidatorQuery,
 )
-from lx_dtypes.models.knowledge_base.validators.ValueTypes import (
-    ValidationScalar,
-)
+from lx_dtypes.models.model import DtypesModel
 from lx_dtypes.terminology.terminology_loader import resolve_module_path
 from lx_dtypes.terminology.terminology_service import TerminologyError
 from lx_dtypes.utils.report_template_registry import (
@@ -25,6 +26,10 @@ from lx_dtypes.utils.report_template_registry import (
 )
 
 GENERATED_DIR_NAME = "generated_templates"
+# The medication section is composed once in the shared reporting package.
+# Built templates reference it by name instead of copying its records.
+MEDICATION_SECTION_MODULE = "report_medications"
+MEDICATION_SECTION_NAME = "report_medications"
 
 DEFAULT_PATIENT_INFO_FIELDS = [
     {"key": "first_name", "label": "Vorname", "source": "patient", "required": False},
@@ -56,27 +61,19 @@ def slugify_name(value: str) -> str:
     return normalized or "report_template"
 
 
-class ReportTemplateBuilderField(BaseModel):
+class ReportTemplateBuilderField(DtypesModel):
     key: str = Field(min_length=1)
     label: str = ""
     source: Literal["patient", "patient_examination", "history"] = "patient"
     required: bool = False
 
 
-class ReportTemplateBuilderClassification(BaseModel):
+class ReportTemplateBuilderClassification(DtypesModel):
     classification: str = Field(min_length=1)
     required: bool = False
 
 
-class ReportTemplateBuilderValidatorCondition(BaseModel):
-    classification: str = ""
-    comparator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in"] = "eq"
-    value: ValidationScalar | None = None
-    values: list[ValidationScalar] = Field(default_factory=list)
-    then_requires: list[str] = Field(default_factory=list)
-
-
-class ReportTemplateBuilderFindingValidator(BaseModel):
+class ReportTemplateBuilderFindingValidator(DtypesModel):
     enabled: bool = False
     name: str = ""
     operator: Literal["exists", "missing", "condition"] = "exists"
@@ -95,7 +92,7 @@ class ReportTemplateBuilderFindingValidator(BaseModel):
         return self
 
 
-class ReportTemplateBuilderFinding(BaseModel):
+class ReportTemplateBuilderFinding(DtypesModel):
     finding: str = Field(min_length=1)
     required: bool = False
     multiple_allowed: bool = False
@@ -107,11 +104,13 @@ class ReportTemplateBuilderFinding(BaseModel):
     )
 
 
-class ReportTemplateBuilderSection(BaseModel):
+class ReportTemplateBuilderSection(DtypesModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
-    section_type: Literal["logo", "patient_info", "clinic_address", "findings"]
+    section_type: Literal[
+        "logo", "patient_info", "clinic_address", "findings", "medications"
+    ]
     name: str = Field(min_length=1)
     description: str = ""
     fields: list[ReportTemplateBuilderField] = Field(default_factory=list)
@@ -123,10 +122,15 @@ class ReportTemplateBuilderSection(BaseModel):
             raise ValueError("Findings sections must contain at least one finding.")
         if self.section_type != "findings" and self.findings:
             raise ValueError("Only findings sections may define findings.")
+        if self.section_type == "medications" and self.fields:
+            raise ValueError(
+                "The medication section references the shared "
+                f"'{MEDICATION_SECTION_NAME}' section and cannot define fields."
+            )
         return self
 
 
-class SaveReportTemplateRequest(BaseModel):
+class SaveReportTemplateRequest(DtypesModel):
     module_name: str = Field(min_length=1)
     module_version: str = Field(min_length=1)
     file_name: str = Field(min_length=1)
@@ -135,8 +139,18 @@ class SaveReportTemplateRequest(BaseModel):
     description: str = ""
     sections: list[ReportTemplateBuilderSection] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def validate_single_medication_section(self) -> SaveReportTemplateRequest:
+        if sum(s.section_type == "medications" for s in self.sections) > 1:
+            raise ValueError("A report template may reference one medication section.")
+        return self
 
-class SaveReportTemplateResponse(BaseModel):
+    @property
+    def references_medication_section(self) -> bool:
+        return any(s.section_type == "medications" for s in self.sections)
+
+
+class SaveReportTemplateResponse(DtypesModel):
     module_name: str
     module_version: str
     file_name: str
@@ -153,14 +167,14 @@ class BuildReportTemplatePackageRequest(SaveReportTemplateRequest):
     depends_on: list[str] = Field(min_length=1)
 
 
-class ReportTemplatePackageResponse(BaseModel):
+class ReportTemplatePackageResponse(DtypesModel):
     package_name: str
     config_yaml: str
     report_templates_yaml: str
     validators_yaml: str
 
 
-class PublishReportTemplateResponse(BaseModel):
+class PublishReportTemplateResponse(DtypesModel):
     module_name: str
     module_version: str
     template_name: str
@@ -168,7 +182,7 @@ class PublishReportTemplateResponse(BaseModel):
     readiness: ReportTemplateReadinessSummaryDataDict | None = None
 
 
-class ReportTemplateModuleLocation(BaseModel):
+class ReportTemplateModuleLocation(DtypesModel):
     module_name: str = Field(min_length=1)
     version: str = Field(min_length=1)
     modules_root: Path
@@ -273,6 +287,22 @@ def ensure_module_config_supports_generated_templates(module_path: Path) -> None
     (module_path / GENERATED_DIR_NAME).mkdir(parents=True, exist_ok=True)
 
 
+def _require_medication_section_dependency(module_path: Path) -> None:
+    """Reject a medication reference the target module cannot resolve."""
+    config_path = module_path / "config.yaml"
+    loaded = (
+        yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        if config_path.exists()
+        else None
+    )
+    depends_on = loaded.get("depends_on") if isinstance(loaded, dict) else None
+    if not isinstance(depends_on, list) or MEDICATION_SECTION_MODULE not in depends_on:
+        raise ValueError(
+            "A template with a medication section requires the module to depend on "
+            f"'{MEDICATION_SECTION_MODULE}'."
+        )
+
+
 def _build_section_fields(
     section: ReportTemplateBuilderSection,
 ) -> list[dict[str, Any]]:
@@ -348,36 +378,7 @@ def _build_findings_validator_record(
     }
 
     if validator.operator == "condition":
-        if (
-            not validator.condition.values
-            and isinstance(validator.condition.value, str)
-            and not validator.condition.value.strip()
-        ):
-            raise ValueError("Conditional rules require a non-empty comparison value.")
-        then_requires = [
-            {"kind": "classification", "name": classification.strip()}
-            for classification in validator.condition.then_requires
-            if classification.strip()
-        ]
-        record["query"]["condition"] = {
-            "any": [
-                {
-                    "classification": validator.condition.classification.strip(),
-                    "comparator": validator.condition.comparator,
-                    **(
-                        {"values": validator.condition.values}
-                        if validator.condition.comparator in {"in", "not_in"}
-                        and validator.condition.values
-                        else {"value": validator.condition.value}
-                    ),
-                }
-            ],
-            "then_requires": then_requires,
-        }
-        if not then_requires:
-            raise ValueError(
-                "Conditional rules require at least one required classification."
-            )
+        record["query"]["condition"] = validator.condition.to_condition()
 
     FindingsValidatorQuery.model_validate(record["query"])
 
@@ -391,6 +392,9 @@ def build_yaml_records(payload: SaveReportTemplateRequest) -> list[dict[str, Any
     findings_validator_names: list[str] = []
 
     for section_index, section in enumerate(payload.sections):
+        if section.section_type == "medications":
+            report_section_names.append(MEDICATION_SECTION_NAME)
+            continue
         section_slug = slugify_name(section.name)
         section_record: dict[str, Any] = {
             "model": "report_template_section",
@@ -457,9 +461,18 @@ def build_report_template_package(
         raise ValueError(
             "Package dependencies must include the source terminology module."
         )
+    if (
+        payload.references_medication_section
+        and MEDICATION_SECTION_MODULE not in payload.depends_on
+    ):
+        raise ValueError(
+            "A package with a medication section must depend on "
+            f"'{MEDICATION_SECTION_MODULE}'."
+        )
     config = {
         "name": payload.package_name,
         "version": payload.package_version,
+        "package_kind": "report_templates",
         "modules": [],
         "depends_on": payload.depends_on,
         "data": {"files": ["./report_templates.yml", "./validators.yml"]},
@@ -507,6 +520,8 @@ def save_report_template_definition(
         raise FileExistsError(f"Template file already exists: {output_path.name}")
 
     records = build_yaml_records(payload)
+    if payload.references_medication_section:
+        _require_medication_section_dependency(module_path)
     ensure_module_config_supports_generated_templates(module_path)
     # Never overwrite a competing writer's file after the existence check.
     with output_path.open("x", encoding="utf-8") as handle:

@@ -10,19 +10,36 @@ responsibilities:
 boundaries:
 - Application persistence orchestration and deployed runtime storage belong to consuming hosts
 entrypoints:
+- name: Branching strategy
+  file: BRANCHING.md
+  purpose: Branch roles, pull request targets and release flow.
+- name: Branch policy
+  file: .github/workflows/branch-policy.yml
+  purpose: Restrict pull requests to main to release sources.
 - name: README
   file: README.md
   purpose: Project entry point
 - name: Agent guide
   file: AGENTS.md
   purpose: Contribution and context protocol
+- name: Release workflow
+  file: .github/workflows/publish.yml
+  purpose: Build and test Linux and macOS wheels, then publish the complete artifact set.
+- name: Package build
+  file: Makefile
+  purpose: make package builds a manylinux wheel (maturin --zig) and the sdist, verifies them for PyPI, and make pypi-upload uploads them.
 - name: Structure linter
   file: scripts/lint_structure.py
   purpose: Validate the context graph
+- name: Development environment
+  file: devenv.nix
+  purpose: Non-mutating shell activation, explicit frozen dependency sync and editor KB helpers
 dependencies:
   internal: []
   external:
   - Python 3.12
+  - Rust and Cargo
+  - maturin
   - uv
   - Git
   - pytest
@@ -34,6 +51,10 @@ submodules:
   manifest: lx_dtypes/structure.yml
   summary: Distributable typed library and public lazy exports. Small utility, serialization, factory,
     statistics, and CLI modules remain at this tier.
+- name: rust
+  path: rust
+  manifest: rust/structure.yml
+  summary: Native shared domain operations and the lx_dtypes._rust_core extension.
 - name: docs
   path: docs
   manifest: docs/structure.yml
@@ -66,10 +87,10 @@ files:
 - pyproject.toml
 - .pre-commit-config.yaml
 - .github/workflows/ci.yml
+- .github/workflows/publish.yml
 - features
 - templates
 - typings
 - .agents
-- devenv.nix
 - flake.nix
 - CONTRIBUTING.md

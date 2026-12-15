@@ -12,13 +12,20 @@ from datetime import date, time
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, Self, cast
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from lx_dtypes.models.contracts.lab_value import LabValueNormalRangeData
 from lx_dtypes.models.contracts.reference_metadata import (
     ClassificationNumericalDescriptorDefinition,
     ClassificationSubcategoryDefinition,
 )
+from lx_dtypes.models.model import FrozenContractModel, StrictContractModel
 
 
 def _date(value: object) -> object:
@@ -62,6 +69,7 @@ class ReferenceKind(StrEnum):
     FINDING_INTERVENTION_TYPE = "finding_intervention_type"
     FINDING_TYPE = "finding_type"
     GENDER = "gender"
+    GENDER_ALIAS = "gender_alias"
     INFORMATION_SOURCE = "information_source"
     INFORMATION_SOURCE_TYPE = "information_source_type"
     LAB_VALUE = "lab_value"
@@ -106,14 +114,34 @@ class ReferenceKind(StrEnum):
     WASTE = "waste"
 
 
-class CatalogIdentity(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+# Canonical terminology families behind legacy host catalogue names. Application
+# catalogues reference these concepts through a pinned package snapshot.
+TERMINOLOGY_REFERENCE_MODELS: dict[ReferenceKind, str] = {
+    ReferenceKind.UNIT: "Unit",
+    ReferenceKind.EXAMINATION: "Examination",
+    ReferenceKind.EXAMINATION_TYPE: "ExaminationType",
+    ReferenceKind.EXAMINATION_INDICATION: "Indication",
+    ReferenceKind.EXAMINATION_INDICATION_CLASSIFICATION: "Classification",
+    ReferenceKind.EXAMINATION_INDICATION_CLASSIFICATION_CHOICE: "ClassificationChoice",
+    ReferenceKind.FINDING: "Finding",
+    ReferenceKind.FINDING_TYPE: "FindingType",
+    ReferenceKind.FINDING_CLASSIFICATION: "Classification",
+    ReferenceKind.FINDING_CLASSIFICATION_TYPE: "ClassificationType",
+    ReferenceKind.FINDING_CLASSIFICATION_CHOICE: "ClassificationChoice",
+    ReferenceKind.FINDING_INTERVENTION: "Intervention",
+    ReferenceKind.FINDING_INTERVENTION_TYPE: "InterventionType",
+    ReferenceKind.INFORMATION_SOURCE: "InformationSource",
+    ReferenceKind.INFORMATION_SOURCE_TYPE: "InformationSourceType",
+}
+
+
+class CatalogIdentity(FrozenContractModel):
     name: str = Field(min_length=1)
     version: int | None = None
 
 
-class CatalogRecordBase(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+class CatalogRecordBase(StrictContractModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     identity_fields: ClassVar[tuple[str, ...]] = ()
     relation_targets: ClassVar[dict[str, ReferenceKind]] = {}
     many_relations: ClassVar[frozenset[str]] = frozenset()
@@ -542,6 +570,29 @@ class GenderReference(CatalogRecordBase):
     name: str = Field(max_length=255, min_length=1)
     abbreviation: str | None = Field(max_length=255)
     description: str | None
+
+
+def normalize_gender_spelling(value: str) -> str:
+    """Canonical comparison form of a gender spelling read from source data."""
+    return " ".join(value.casefold().split())
+
+
+class GenderAliasReference(CatalogRecordBase):
+    """A source-data spelling of a gender; its identity is the normalized spelling."""
+
+    record_type: Literal[ReferenceKind.GENDER_ALIAS] = ReferenceKind.GENDER_ALIAS
+    relation_targets: ClassVar[dict[str, ReferenceKind]] = {
+        "gender": ReferenceKind.GENDER
+    }
+    name: str = Field(max_length=255, min_length=1)
+    gender: CatalogIdentity
+
+    @field_validator("name")
+    @classmethod
+    def normalized_spelling(cls, value: str) -> str:
+        if value != normalize_gender_spelling(value):
+            raise ValueError("Gender alias names must be normalized spellings")
+        return value
 
 
 class InformationSourceReference(CatalogRecordBase):
@@ -1063,6 +1114,7 @@ type ReferenceRecord = Annotated[
     | FindingInterventionTypeReference
     | FindingTypeReference
     | GenderReference
+    | GenderAliasReference
     | InformationSourceReference
     | InformationSourceTypeReference
     | LabValueReference
@@ -1109,8 +1161,7 @@ type ReferenceRecord = Annotated[
 ]
 
 
-class ReferenceCatalogPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class ReferenceCatalogPayload(StrictContractModel):
     schema_version: Literal["1.0"] = "1.0"
     records: list[ReferenceRecord] = Field(min_length=1, max_length=10000)
 
@@ -1156,6 +1207,7 @@ CATALOG_RECORD_TYPES: dict[ReferenceKind, type[CatalogRecordBase]] = {
     ReferenceKind.FINDING_INTERVENTION_TYPE: FindingInterventionTypeReference,
     ReferenceKind.FINDING_TYPE: FindingTypeReference,
     ReferenceKind.GENDER: GenderReference,
+    ReferenceKind.GENDER_ALIAS: GenderAliasReference,
     ReferenceKind.INFORMATION_SOURCE: InformationSourceReference,
     ReferenceKind.INFORMATION_SOURCE_TYPE: InformationSourceTypeReference,
     ReferenceKind.LAB_VALUE: LabValueReference,

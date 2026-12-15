@@ -38,7 +38,7 @@ let
 
   _module.args.buildInputs = baseBuildInputs;
 
-  SYNC_CMD = "uv sync --extra dev --extra docs --frozen --python .devenv/state/venv";  
+  SYNC_CMD = "uv sync --extra dev --extra docs --frozen";
   DJANGO_APP_NAME = "lx_dtypes.django";
   DJANGO_APP_LABEL = "lx_dtypes_django";
   DJANGO_APP_DIR = "./lx_dtypes/contrib/${DJANGO_APP_NAME}";
@@ -78,12 +78,17 @@ in
   languages.python = {
     enable = true;
     package = python;
+    # Shell reloads must not recreate an environment used by active processes.
+    venv.enable = false;
     uv = {
       enable = true;
       package = uvPackage;
-      sync.enable = true;
+      sync.enable = false;
     };
   };
+
+  # uv sync builds the lx_dtypes._rust_core extension from rust/ with maturin.
+  languages.rust.enable = true;
 
   scripts = {
     export-nix-vars.exec = ''
@@ -129,6 +134,11 @@ in
 
   tasks = {
 
+    "agent:sync" = {
+      description = "Explicitly sync development and documentation dependencies";
+      exec = SYNC_CMD;
+    };
+
     "env:clean" = {
       description = "Remove the uv virtual environment and lock file for a clean sync";
       exec = ''
@@ -136,7 +146,7 @@ in
         rm -rf .devenv/state/venv
         echo "Removing uv lock file: uv.lock"
         rm -f uv.lock
-        echo "Environment cleaned. Re-enter the shell (e.g., 'exit' then 'devenv up') to trigger uv sync."
+        echo "Environment cleaned. Run 'devenv tasks run agent:sync' after restoring or updating the lock file."
       '';
     };
 
@@ -146,32 +156,26 @@ in
   };
 
   enterShell = ''
-
-    export SYNC_CMD="${SYNC_CMD}"
-    source .devenv/state/venv/bin/activate
-
-    # Ensure dependencies are synced using uv
-    # Check if venv exists. If not, run sync verbosely. If it exists, sync quietly.
-    if [ ! -d ".devenv/state/venv" ]; then
-       echo "Virtual environment not found. Running initial uv sync..."
-       $SYNC_CMD || echo "Error: Initial uv sync failed. Please check network and pyproject.toml."
-    else
-       # Sync quietly if venv exists
-       echo "Syncing Python dependencies with uv..."
-       $SYNC_CMD --quiet || echo "Warning: uv sync failed. Environment might be outdated."
-    fi
-
-    # Activate Python virtual environment managed by uv
-    ACTIVATED=false
-    if [ -f ".devenv/state/venv/bin/activate" ]; then
-      source .devenv/state/venv/bin/activate
-      ACTIVATED=true
-      echo "Virtual environment activated."
-    else
-      echo "Warning: uv virtual environment activation script not found. Run 'devenv task run env:clean' and re-enter shell."
-    fi
+    export VIRTUAL_ENV="$UV_PROJECT_ENVIRONMENT"
+    export PATH="$VIRTUAL_ENV/bin:$PATH"
 
     env-setup
+
+    # VS Code's git credential prompt and commit editor run VS Code's own
+    # Electron binary. Inheriting this shell's Nix LD_LIBRARY_PATH makes it load
+    # libraries built for a newer glibc, so it crashes and `git push` fails
+    # authentication. Run only those helpers without the Nix library path.
+    for helper_var in VSCODE_GIT_ASKPASS_NODE VSCODE_GIT_EDITOR_NODE; do
+      helper_target="''${!helper_var:-}"
+      case "$helper_target" in
+        "" | "${config.devenv.state}"/vscode-*) continue ;;
+      esac
+      helper_wrapper="${config.devenv.state}/vscode-$helper_var"
+      mkdir -p "${config.devenv.state}"
+      printf '#!/bin/sh\nunset LD_LIBRARY_PATH\nexec "%s" "$@"\n' "$helper_target" > "$helper_wrapper"
+      chmod +x "$helper_wrapper"
+      export "$helper_var=$helper_wrapper"
+    done
 
     use_editor_kb() {
       export LX_DTYPES_KB_REGISTRY="$LX_DTYPES_EDITOR_KB_REGISTRY"

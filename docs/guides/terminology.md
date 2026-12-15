@@ -33,15 +33,33 @@ print(kb.config.source_file)
 
 ## Choose the storage directory
 
-The runtime directory is selected in this order:
+The registry file is selected by one rule. The low-level resolver
+(`load_knowledge_base`), `TerminologyService` and the `lx-dtypes-kb-registry`
+command all use it (`lx_dtypes.models.interface.registry_location`). The first
+match wins:
 
-| Configuration | Behaviour |
+| Configuration | Registry file |
 | --- | --- |
-| A `path` argument to `hydrate_shipped_terminology(path)` | Use that directory for this hydration call. |
-| A non-`None` Django `TERMINOLOGY_ROOT` setting | Use the application-configured directory. |
-| No configured root, or a value of `None` | Use `platformdirs.user_data_path("lx-dtypes", appauthor=False, ensure_exists=False) / "terminology"`. |
+| A `path` argument to `hydrate_shipped_terminology(path)` | `<path>/registry.json`, for this hydration call only |
+| Django setting `LX_DTYPES_KB_REGISTRY` | That file |
+| Django setting `TERMINOLOGY_ROOT` | `<TERMINOLOGY_ROOT>/registry.json` |
+| Environment variable `LX_DTYPES_KB_REGISTRY` | That file |
+| Nothing configured | The per-user default, `platformdirs.user_data_path("lx-dtypes", appauthor=False, ensure_exists=False) / "terminology" / "registry.json"` |
 
-The standalone default requires no terminology-specific environment variable. Django does not need a `TERMINOLOGY_ROOT` setting merely to select this default; a configured application can override it.
+A Django setting always wins over the environment variable, so an inherited
+shell variable cannot redirect a configured host. The standalone default needs
+no environment variable.
+
+The per-user default is a storage location, not a configuration:
+
+- `TerminologyService` and `hydrate_shipped_terminology()` use it directly.
+- A versioned `load_knowledge_base(module, version=...)` call reads it only
+  if it already exists, and never creates it. Without it the call fails and
+  names the default path.
+- An unversioned `load_knowledge_base(module)` call still reads shipped data
+  unless a registry is *explicitly* configured. Then it requires a version.
+- `lx-dtypes-kb-registry` requires `--registry` or explicit configuration, so
+  an operator command always names the registry it changes.
 
 For a hosted application, set the directory in Django settings before initializing the API or obtaining the service:
 
@@ -109,15 +127,23 @@ The runtime directory has this layout:
         <source-tree-digest>/
             origin.json
             data/
-                <module>/
-                    config.yaml
-                    ...
-                ...
+                catalog.json
+                terminology/<module>/config.yaml
+                reference_data/<module>/config.yaml
+                report_templates/<module>/config.yaml
+                release_archive/<module>/<version>/...
     terminology-packages/
         ...
 ```
 
-The shipped tree's internal layout, including versioned subdirectories, is preserved. Registry entries identify the actual input roots; callers must not infer a module's location by concatenating its name to the runtime root.
+New registry copies contain the catalogue, current package trees and retained
+releases. The source digest covers these files. Standalone study documents,
+form choices, spreadsheet suggestions, migration rules and video masks stay
+with their own loaders. The {download}`resource guide <../../lx_dtypes/data/README.md>`
+lists each resource and its deployment channels.
+Editing a cohort does not rewrite a registered package. Older working copies
+can contain additional files and remain in place. Resolve the actual input
+roots from registry entries instead of constructing paths from module names.
 
 **The source and runtime directory must not overlap:** neither may equal or contain the other. Shipped package data is the initialization source, not the writable application directory.
 
@@ -155,6 +181,21 @@ For an existing examination or another persisted record, load its stored module 
 The version argument is optional only for the active module. `load_module_kb(module_name)` uses the active version if `module_name` matches the active module; otherwise it raises `TerminologyError`. It does not choose the newest version of an arbitrary module. An explicit version requests exactly that registered identity, independently of which bundle is active.
 
 The root fallback only selects a storage directory. It does not silently replace a missing registry, unknown version, or invalid bundle with package data.
+
+## Review a managed selection
+
+A Django host that configures `LX_DTYPES_HOST_MODELS_MODULE` supplies
+`require_terminology_review(module, version)` in that module. The shared service
+calls it on a change of active identity under the registry writer lock, after
+checking the expected revision and loading the candidate. A missing hook or
+a `ValueError` leaves the active registry, caches and selection callbacks
+untouched and reports HTTP 409. A pending review belongs to the host. Once
+approved, retry selection against the current registry revision. Approval
+alone never switches the active release.
+
+Explicitly constructed `TerminologyService` instances accept a
+`review_selection` callback. Use the shared service in managed hosts so
+selection consistently observes the host approval policy.
 
 ## Resolve a module directory for the report builder
 
@@ -216,6 +257,12 @@ See the [study package guide](dtypes-package-structure.md) for the CLI workflow,
 storage layout, and multi-centre deployment responsibilities.
 
 API tests must configure their test root before importing modules that register routes and capture a service. Clearing `get_terminology_service.cache_clear()` allows a later factory call to read changed settings, but does not replace a service already retained by a route.
+
+Bundle listings include `package_kind` (`null` when unclassified). ZIP uploads
+with an `lx-package.json` that disagrees with `config.yaml` are rejected with
+HTTP 400. Install published releases from named sources with
+`lx-dtypes-kb-registry install-channel`. See the
+[package channel configuration](package-kinds.md#configure-and-install-from-a-channel).
 
 ## Runtime behaviour and errors
 

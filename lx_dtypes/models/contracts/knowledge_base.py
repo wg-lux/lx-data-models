@@ -2,36 +2,30 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
+from lx_dtypes import _rust_core
 from lx_dtypes.language import DEFAULT_LANGUAGE, LanguageCode
 from lx_dtypes.models.contracts.json_types import JsonObject
+from lx_dtypes.models.model import FrozenContractModel
 
 if TYPE_CHECKING:
     from lx_dtypes.models.ledger.p_examination.Pydantic import PExamination
 
 
-class KnowledgeBaseIdentity(BaseModel):
+class KnowledgeBaseIdentity(FrozenContractModel):
     """Canonical, complete identity of one knowledge-base artifact."""
 
-    model_config = ConfigDict(
-        extra="forbid",
-        frozen=True,
-        strict=True,
-        str_strip_whitespace=True,
-    )
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     knowledge_base_module: str = Field(min_length=1)
     knowledge_base_version: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def reject_ambiguous_segments(self) -> Self:
-        for field_name, value in (
-            ("knowledge_base_module", self.knowledge_base_module),
-            ("knowledge_base_version", self.knowledge_base_version),
-        ):
-            if "@" in value:
-                raise ValueError(f"{field_name} must not contain '@'")
+        _rust_core.validate_knowledge_base_identity_segments(
+            self.knowledge_base_module, self.knowledge_base_version
+        )
         return self
 
     @property
@@ -47,12 +41,11 @@ def validate_optional_knowledge_base_identity(
 ) -> KnowledgeBaseIdentity | None:
     """Validate an optional identity while rejecting half-specified pairs."""
 
-    if module_name is None and version is None:
-        return None
+    _rust_core.validate_knowledge_base_identity_presence(
+        module_name is not None, version is not None
+    )
     if module_name is None or version is None:
-        raise ValueError(
-            "knowledge_base_module and knowledge_base_version must be provided together"
-        )
+        return None
     return KnowledgeBaseIdentity(
         knowledge_base_module=module_name,
         knowledge_base_version=version,

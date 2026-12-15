@@ -1,0 +1,33 @@
+version: 1
+tier: package
+path: rust/src/yaml_parser
+parent: ../structure.yml
+summary: Native YAML composer exposed through the legacy lx_dtypes._yaml import path.
+responsibilities:
+- Construct supported YAML 1.1 records with SafeLoader-compatible values and source positions.
+- Preserve ordered mappings, exact scalar types, and anchor identity across the Python boundary.
+boundaries:
+- Unsupported or malformed YAML uses the existing PyYAML fallback.
+- Python model validation, diagnostics, and filesystem ownership remain outside the composer.
+entrypoints:
+- name: Native YAML composer
+  file: document.rs
+  purpose: Resolve YAML 1.1 values, aliases, and root item locations.
+- name: Python conversion
+  file: python.rs
+  purpose: Return Python objects from the lx_dtypes._rust_core extension.
+dependencies:
+  internal: []
+  external:
+  - regex
+  - yaml-rust2
+  - PyO3 for Python interop
+submodules: []
+contracts:
+- name: Legacy YAML module
+  doc: ../../../lx_dtypes/_yaml.py
+tests:
+  directory: ../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --lib yaml_parser
+files:
+- mod.rs

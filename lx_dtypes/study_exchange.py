@@ -1,6 +1,7 @@
 """Lossless, bounded Excel transport for the canonical study exchange bundle."""
 
 import json
+from collections import Counter
 from hashlib import sha256
 from io import BytesIO
 from itertools import zip_longest
@@ -11,6 +12,10 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import Cell
 from openpyxl.worksheet.worksheet import Worksheet
 
+from lx_dtypes.models.contracts.application_settings import (
+    ANNOTATION_ACADEMIC_TITLE_LABELS_DE,
+    ANNOTATION_PROFESSION_LABELS_DE,
+)
 from lx_dtypes.models.contracts.study_exchange import StudyExchangeBundle
 from lx_dtypes.package_archive import read_bounded_zip
 
@@ -45,27 +50,28 @@ def study_exchange_digest(bundle: StudyExchangeBundle) -> str:
     return sha256(payload.encode()).hexdigest()
 
 
-def _row(sheet: Worksheet, values: list[str | int | float | bool | None]) -> None:
-    if sheet.max_row >= 1_048_576:
-        raise ValueError("study exchange exceeds Excel's row limit")
-    row_number = (
-        sheet.max_row + 1
-        if sheet.max_row > 1 or sheet.cell(1, 1).value is not None
-        else 1
-    )
-    for column, value in enumerate(values, 1):
-        if isinstance(value, str) and len(value.encode("utf-16-le")) // 2 > 32767:
-            raise ValueError("study exchange exceeds Excel's cell limit")
-        cell = cast(Cell, sheet.cell(row=row_number, column=column))
-        cell.value = value
-        if isinstance(value, str):
-            cell.data_type = "s"  # Literal text, including strings beginning with '='.
-
-
 def study_exchange_to_xlsx(bundle: StudyExchangeBundle) -> bytes:
     """Readable projections plus canonical chunks; projections are not import inputs."""
     bundle = parse_study_exchange(bundle)
     workbook = Workbook()
+    # Worksheet.max_row scans all cells. Each sheet here is append-only.
+    rows: Counter[Worksheet] = Counter()
+
+    def _row(sheet: Worksheet, values: list[str | int | float | bool | None]) -> None:
+        rows[sheet] += 1
+        row_number = rows[sheet]
+        if row_number > 1_048_576:
+            raise ValueError("study exchange exceeds Excel's row limit")
+        for column, value in enumerate(values, 1):
+            if isinstance(value, str) and len(value.encode("utf-16-le")) // 2 > 32767:
+                raise ValueError("study exchange exceeds Excel's cell limit")
+            cell = cast(Cell, sheet.cell(row=row_number, column=column))
+            cell.value = value
+            if isinstance(value, str):
+                cell.data_type = (
+                    "s"  # Literal text, including strings beginning with '='.
+                )
+
     sheet = workbook.active
     assert isinstance(sheet, Worksheet)
     sheet.title = "Collections"
@@ -166,6 +172,40 @@ def study_exchange_to_xlsx(bundle: StudyExchangeBundle) -> bytes:
                                 json.dumps(value, ensure_ascii=False),
                             ],
                         )
+    if any(item.report_source is not None for item in bundle.collections):
+        sources = workbook.create_sheet("Report sources")
+        _row(
+            sources,
+            [
+                "record_uuid",
+                "report_uuid",
+                "report_version",
+                "self_declared_profession",
+                "self_declared_academic_titles",
+                "source_document_uuid",
+            ],
+        )
+        for item in bundle.collections:
+            source = item.report_source
+            if source is None:
+                continue
+            for document in source.source_document_uuids or [None]:
+                _row(
+                    sources,
+                    [
+                        str(item.record_uuid),
+                        str(source.report_uuid),
+                        source.report_version,
+                        ANNOTATION_PROFESSION_LABELS_DE[source.author_profession]
+                        if source.author_profession
+                        else None,
+                        ", ".join(
+                            ANNOTATION_ACADEMIC_TITLE_LABELS_DE[title]
+                            for title in source.author_academic_titles
+                        ),
+                        str(document) if document else None,
+                    ],
+                )
     definitions = workbook.create_sheet("Definitions")
     _row(
         definitions,

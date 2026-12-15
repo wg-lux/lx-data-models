@@ -1,0 +1,7 @@
+name: study_reporting
+version: '1.0.0'
+package_kind: report_templates
+description: Synthetic report for testing structured study capture.
+depends_on: [study_reporting_terms]
+data:
+  files: [report_templates.yml]

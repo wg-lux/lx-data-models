@@ -97,8 +97,13 @@ def test_report_template_preview_keeps_draft_and_issues(tmp_path: Path) -> None:
         issue["code"] == "unknown_findings_validator_reference"
         for issue in preview["issues"]
     )
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="not published"):
         kb.export_report_template("custom_template")
+    kb.report_template_lifecycle_status["custom_template"] = "published"
+    with pytest.raises(ValueError, match="not production-ready"):
+        kb.export_report_template("custom_template")
+    with pytest.raises(KeyError):
+        kb.export_report_template("missing")
 
 
 def test_report_template_production_export_requires_published_status(
@@ -140,7 +145,7 @@ def test_report_template_production_export_requires_published_status(
     loader.load_module_configs()
     kb = loader.load_knowledge_base("report_module")
 
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="not published"):
         kb.export_report_template("custom_template")
 
     kb.report_template_lifecycle_status["custom_template"] = "published"

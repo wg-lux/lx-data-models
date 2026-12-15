@@ -1,10 +1,13 @@
+from copy import deepcopy
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
 from pydantic import ValidationError
 
+from lx_dtypes import _rust_core
 from lx_dtypes.factories.literals import str_unknown_factory
 from lx_dtypes.models.knowledge_base import (
     KB_MODEL_NAMES_ORDERED,
@@ -85,16 +88,22 @@ def _yaml_error_with_location(file_path: Path, exc: yaml.YAMLError) -> ValueErro
     return ValueError(f"{file_path}:1:1: {exc}")
 
 
-def _reject_duplicate_keys(node: yaml.Node, visited: set[int]) -> None:
+def _reject_duplicate_keys(
+    node: yaml.Node, visited: set[int], loader: yaml.SafeLoader
+) -> None:
     # Aliases may share nodes or form cycles.
     if id(node) in visited:
         return
     visited.add(id(node))
     if isinstance(node, yaml.MappingNode):
-        seen: set[tuple[str, str]] = set()
+        seen: set[object] = set()
         for key, value in node.value:
             if isinstance(key, yaml.ScalarNode):
-                identity = (key.tag, key.value)
+                identity = (
+                    (key.tag, key.value)
+                    if key.tag in {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}
+                    else loader.construct_object(key)
+                )
                 if identity in seen:
                     raise yaml.constructor.ConstructorError(
                         "while constructing a mapping",
@@ -103,39 +112,73 @@ def _reject_duplicate_keys(node: yaml.Node, visited: set[int]) -> None:
                         key.start_mark,
                     )
                 seen.add(identity)
-            _reject_duplicate_keys(key, visited)
-            _reject_duplicate_keys(value, visited)
+            _reject_duplicate_keys(key, visited, loader)
+            _reject_duplicate_keys(value, visited, loader)
     elif isinstance(node, yaml.SequenceNode):
         for child in node.value:
-            _reject_duplicate_keys(child, visited)
+            _reject_duplicate_keys(child, visited, loader)
+
+
+def _parse_yaml_document(
+    raw_text: str,
+) -> tuple[object, tuple[tuple[int, int], ...] | None]:
+    """Return the ``SafeLoader`` value and root sequence item locations.
+
+    The Rust composer in :mod:`lx_dtypes._rust_core` handles ordinary documents.
+    It declines invalid YAML, duplicate keys or anchors, explicit tags, merge
+    keys and other constructs outside its subset, which PyYAML then parses
+    with the historical values and error messages.
+    """
+    parsed = _rust_core.yaml_parse_document(raw_text)
+    if parsed is not None:
+        return parsed
+    return _parse_yaml_document_pyyaml(raw_text)
+
+
+def _parse_yaml_document_pyyaml(
+    raw_text: str,
+) -> tuple[object, tuple[tuple[int, int], ...] | None]:
+    loader = yaml.SafeLoader(raw_text)
+    try:
+        composed = loader.get_single_node()
+        if composed is None:
+            return None, None
+        _reject_duplicate_keys(composed, set(), loader)
+        locations = None
+        if isinstance(composed, yaml.SequenceNode):
+            locations = tuple(
+                (int(node.start_mark.line) + 1, int(node.start_mark.column) + 1)
+                for node in composed.value
+            )
+        return loader.construct_document(composed), locations
+    finally:
+        loader.dispose()
+
+
+_parse_yaml_document_cached = lru_cache(maxsize=256)(_parse_yaml_document)
 
 
 def _load_yaml_items_with_locations(file_path: Path) -> list[_YamlItemWithLocation]:
     raw_text = file_path.read_text(encoding="utf-8")
-    loader: yaml.SafeLoader | None = None
     try:
-        loader = yaml.SafeLoader(raw_text)
-        composed = loader.get_single_node()
-        if composed is None:
-            return []
-        _reject_duplicate_keys(composed, set())
-        loaded = loader.construct_document(composed)
+        # Shared dependency files can be parsed once per distinct content.
+        # Give each caller its own values and leave large documents out of the cache.
+        if len(raw_text) <= 128 * 1024:
+            loaded, locations = _parse_yaml_document_cached(raw_text)
+            loaded = deepcopy(loaded)
+        else:
+            loaded, locations = _parse_yaml_document(raw_text)
     except yaml.YAMLError as exc:
         raise _yaml_error_with_location(file_path, exc) from exc
-    finally:
-        if loader is not None:
-            loader.dispose()
 
     if loaded is None:
         return []
-    if not isinstance(loaded, list) or not isinstance(composed, yaml.SequenceNode):
+    if not isinstance(loaded, list) or locations is None:
         raise TypeError(f"{file_path}:1:1: YAML file must contain a list of objects.")
 
     located_items: list[_YamlItemWithLocation] = []
     for index, raw_item in enumerate(loaded):
-        node = composed.value[index] if index < len(composed.value) else None
-        line = int(node.start_mark.line) + 1 if node is not None else 1
-        column = int(node.start_mark.column) + 1 if node is not None else 1
+        line, column = locations[index] if index < len(locations) else (1, 1)
         if not isinstance(raw_item, dict):
             raise TypeError(
                 f"{file_path}:{line}:{column}: Each item in the list must be a dictionary."

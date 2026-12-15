@@ -1,0 +1,27 @@
+version: 1
+tier: package
+path: rust/src/utils
+parent: ../structure.yml
+summary: Shared path compatibility and module ordering utilities.
+responsibilities:
+- Order knowledge-base modules while respecting dependency and preference ordering.
+- Implement the POSIX path behavior used by config discovery and resolution.
+boundaries:
+- The path helpers target CPython 3.12 behavior on POSIX.
+entrypoints:
+- name: Module load order
+  file: dataloader.rs
+  purpose: Sort collected modules and report missing or cyclic dependencies.
+- name: POSIX path operations
+  file: pathlib.rs
+  purpose: Provide compatible path normalization, traversal, and resolution.
+dependencies:
+  internal: []
+  external: []
+submodules: []
+contracts: []
+tests:
+  directory: ../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --lib utils::pathlib
+files:
+- mod.rs

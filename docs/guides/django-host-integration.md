@@ -44,10 +44,14 @@ The host project must configure:
 - `LX_DTYPES_KB_REGISTRY`
   Path to the versioned registry containing an explicit active module and
   version. Findings, classifications, templates, and validation all resolve
-  through this identity.
-- `LX_DTYPES_TERMINOLOGY_IMPORT_ROOT` (optional)
-  Base path for uploaded KB ZIP extraction.
-  Defaults to `<registry parent>/terminology-packages`.
+  through this registry. Django uses this setting first, then
+  `TERMINOLOGY_ROOT/registry.json` if configured, then the environment
+  variable.
+
+The deployment account needs write access to the registry directory for uploads
+and channel installs. Both store validated package files under
+`terminology-packages/` alongside the registry. In the lx-annotate NixOS
+deployment, the registry lives at `<encrypted data directory>/terminology/registry.json`.
 
 Before starting Django, run the strict package-owned bootstrap boundary:
 
@@ -72,10 +76,32 @@ Example:
 
 ```python
 # settings.py
-LX_DTYPES_HOST_MODELS_MODULE = "endoreg_db.models"
+LX_DTYPES_HOST_MODELS_MODULE = "endoreg_db.integrations.lx_dtypes_host_models"
 LX_DTYPES_KB_REGISTRY = "/var/lib/host/terminology/registry.json"
-LX_DTYPES_TERMINOLOGY_IMPORT_ROOT = "/var/lib/host/terminology/terminology-packages"
 ```
+
+Use the same `LX_DTYPES_KB_REGISTRY` environment variable for the bootstrap and
+[channel install](package-kinds.md#configure-and-install-from-a-channel) commands.
+
+## Report-template discovery
+
+`GET /terminology/report-templates` discovers published, production-ready
+report templates across every registered module/version without changing the
+active preference. Optional `examination` filters template summaries by the
+canonical examination name. The response carries the registry `revision` and
+`bundles`; each bundle exposes its exact module/version, public metadata,
+`templates`, and nullable `error`. Summaries contain template name/version,
+examination, and localized names. A valid concept-only package returns an empty
+template list; an unavailable or invalid package returns an explicit error
+without preventing discovery of usable templates in other versions. Server
+filesystem paths are never part of these responses.
+
+Clients choose a template and its supplying bundle version together, then load
+it through `/report-templates/{module_name}/{template_name}?version=...` and
+persist the selected identity with the examination. Template versions identify
+the template definition; bundle versions identify the complete terminology
+graph. A template cannot safely be applied to an arbitrary different graph.
+Draft and readiness-blocked templates stay unavailable to normal reporting.
 
 ## URL Mounting
 
@@ -92,7 +118,9 @@ urlpatterns = [
 ]
 ```
 
-The shipped URL config exposes the API under `base_api/`.
+The shipped URL config exposes the API under `base_api/`. The
+[HTTP API reference](../api/http.rst) lists every route with its parameters,
+authentication, and error responses.
 
 ## Required Exported ORM Models
 
@@ -175,6 +203,42 @@ Required:
 
 `get_available_findings()` must return an iterable/queryset of `Finding` objects
 that are valid for that examination.
+
+For large catalogs, request
+`GET /examinations/{examination_id}/findings/?module_name=example&module_version=1.0.0&limit=100&offset=0`
+under the mounted API prefix. Keep the module, version and optional
+`patient_examination_id` fixed across requests. The server filters by the
+knowledge base before paging in ascending finding ID order. It loads related
+classifications, types, choices and supported tags in batches for the selected
+page. The host still supplies the examination’s candidate findings on each call.
+
+The page contains `count` (all permitted findings), `offset` (zero-based) and
+`results`. Read `classifications` on each row. Pages omit its duplicate
+`FindingClassifications` alias. Advance by the number of returned rows until
+the total is reached. Restart if the count changes or IDs overlap. The limit
+must be 1–200 and the offset nonnegative. Omitting both returns the original
+array in host order, including the alias.
+
+### Starting from an indication or intervention
+
+The same examination, pinned identity and page bounds apply to
+`GET /examinations/{examination_id}/indications/` and
+`GET /examinations/{examination_id}/interventions/`. Without a limit each
+returns an array. Indication pages use ascending host IDs. Classifications
+include selectable host choices allowed by the pinned terminology. Hosts may
+expose linked interventions through `expected_interventions` or `interventions`.
+
+Interventions use canonical names as keys and sort by name. Each node lists
+`findings` it can treat, `caused_findings` it may cause, and `indications` that
+reference it. Only links declared for this examination contribute nodes.
+Selecting a node never implies that any related finding was observed.
+
+Report submissions can include `patient_interventions`, a list of distinct
+canonical names. Omission preserves the examination ledger and an empty list
+clears the selection. The host checks membership before saving the examination
+and report snapshot. Finding-specific interventions and their timing remain on
+the individual findings. Standalone selections do not satisfy finding-specific
+requirements.
 
 ### `Finding`
 

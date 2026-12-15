@@ -331,3 +331,98 @@ def test_indication_helpers_reuse_supplied_empty_lookup(
             )
             == set()
         )
+
+
+def test_examination_graph_pages_and_pinned_edges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.test import Client
+
+    from lx_dtypes.django.api import main
+
+    def item(pk: int, name: str, **relations: Any) -> Any:
+        return SimpleNamespace(id=pk, name=name, description=None, **relations)
+
+    choices = _Relation([item(20, "routine"), item(21, "excluded")])
+    screening = item(
+        3,
+        "screening",
+        classifications=_Relation([item(4, "reason", choices=choices)]),
+        expected_interventions=_Relation([item(5, "clip"), item(6, "excluded")]),
+    )
+    exam = item(1, "scope", indications=_Relation([item(1, "excluded"), screening]))
+    patient = SimpleNamespace(
+        examination_id=1, knowledge_base_module="demo", knowledge_base_version="1"
+    )
+    models = {
+        kind: _orm_models_for_patient_examination(obj)()["PatientExamination"]
+        for kind, obj in (("Examination", exam), ("PatientExamination", patient))
+    }
+    monkeypatch.setattr(main, "_orm_models", lambda: models)
+    core = {
+        "examination": [
+            {"name": "scope", "findings": ["polyp"], "indications": ["screening"]}
+        ],
+        "finding": [
+            {
+                "name": "polyp",
+                "interventions": ["clip"],
+                "caused_by_interventions": ["biopsy"],
+            }
+        ],
+        "indication": [
+            {
+                "name": "screening",
+                "interventions": ["clip"],
+                "classifications": ["reason"],
+            }
+        ],
+        "classification": [{"name": "reason", "classification_choices": ["routine"]}],
+        "intervention": [{"name": name} for name in ("clip", "biopsy", "excluded")],
+    }
+    monkeypatch.setattr(
+        findings_routes,
+        "_kb_lookup",
+        lambda *args, **kwargs: findings_routes._build_kb_lookup(core),
+    )
+    client = Client()
+
+    def fetch(kind: str, **params: str | int) -> Any:
+        return client.get(
+            f"/base_api/examinations/1/{kind}/",
+            {"patient_examination_id": 9, **params},
+            secure=True,
+        )
+
+    findings_routes.clear_findings_route_caches()
+    try:
+        page = fetch("indications", limit=1).json()
+        assert page["count"] == 1
+        row = page["results"][0]
+        assert [x["id"] for x in row["interventions"]] == [5]
+        assert row["intervention_names"] == ["clip"]
+        assert [x["id"] for x in row["classifications"][0]["choices"]] == [20]
+        page = fetch("interventions", limit=1, offset=1).json()
+        assert page == {
+            "count": 2,
+            "offset": 1,
+            "results": [
+                {
+                    "name": "clip",
+                    "findings": ["polyp"],
+                    "caused_findings": [],
+                    "indications": ["screening"],
+                }
+            ],
+        }
+        assert fetch("interventions").json()[0]["caused_findings"] == ["polyp"]
+        for kind in ("indications", "interventions"):
+            assert fetch(kind, limit=201).status_code == 422
+            assert (
+                fetch(kind, module_name="demo", module_version="2").status_code == 409
+            )
+            patient.examination_id = 2
+            assert fetch(kind).status_code == 404
+            patient.examination_id = 1
+    finally:
+        findings_routes.clear_findings_route_caches()

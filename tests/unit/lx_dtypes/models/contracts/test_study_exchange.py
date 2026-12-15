@@ -7,12 +7,19 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell
 from pydantic import ValidationError
 
+from lx_dtypes.models.contracts.application_settings import (
+    AnnotationAcademicTitle,
+    AnnotationProfession,
+)
 from lx_dtypes.models.contracts.dtypes_record_persistence import (
     DtypesRecordPersistencePayload,
 )
 from lx_dtypes.models.contracts.package_snapshot import build_package_snapshot
 from lx_dtypes.models.contracts.study import StudyDefinition
-from lx_dtypes.models.contracts.study_collection import StudyCollectionRecord
+from lx_dtypes.models.contracts.study_collection import (
+    StudyCollectionRecord,
+    StudyReportSource,
+)
 from lx_dtypes.models.contracts.study_exchange import (
     StudyExchangeBundle,
     StudyExchangePatientLink,
@@ -66,6 +73,98 @@ def bundle() -> StudyExchangeBundle:
             )
         ],
     )
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_cohort_concepts_resolve_by_kind_and_exact_snapshot(historical: bool) -> None:
+    data = bundle().model_dump()
+    record = {"kb_module_name": "synthetic"}
+    kb = KnowledgeBase.model_validate(
+        {
+            "config": {"name": "synthetic", "version": "2.0.0"},
+            "finding": {
+                "lesion": {**record, "name": "lesion", "classifications": ["shape"]}
+            },
+            "classification": {
+                "shape": {**record, "name": "shape", "classification_choices": ["flat"]}
+            },
+            "classification_choice": {"flat": {**record, "name": "flat"}},
+        }
+    )
+    data["packages"].append(build_package_snapshot(kb).model_dump())
+    requirement = {"module": "synthetic", "version": "2.0.0"}
+    concept = {"kind": "finding", "name": "lesion"}
+    rule = {
+        "finding": "lesion",
+        "classification": "shape",
+        "choice": "flat",
+        "pattern": [{"LOWER": "flat"}],
+    }
+    metadata = {
+        "terminology_requirements": [requirement],
+        "inclusion_criteria": [{"name": "eligible", "concepts": [concept]}],
+        "classification_text_extraction": [rule],
+    }
+    definition = {"name": "Review", "hypothesis": "Review", "study_metadata": metadata}
+    data["cohorts"] = [
+        {
+            "study_uuid": UUID(int=1),
+            "cohort_uuid": UUID(int=5),
+            "definition": {"name": "Current", "hypothesis": "Current"}
+            if historical
+            else definition,
+        }
+    ]
+    if historical:
+        data["collections"][0].update(
+            cohort_uuid=UUID(int=5), cohort_definition=definition
+        )
+    StudyExchangeBundle.model_validate(data)
+    for field, value in (("choice", "round"), ("classification", "size")):
+        original = rule[field]
+        rule[field] = value
+        with pytest.raises(ValidationError, match=f"names {field}"):
+            StudyExchangeBundle.model_validate(data)
+        rule[field] = original
+    requirement["version"] = "1.0.0"
+    with pytest.raises(ValidationError, match="finding 'lesion'.*synthetic@1.0.0"):
+        StudyExchangeBundle.model_validate(data)
+    del metadata["classification_text_extraction"]
+    concept["name"] = "synthetic"
+    with pytest.raises(ValidationError, match="finding 'synthetic'"):
+        StudyExchangeBundle.model_validate(data)
+    concept["kind"] = "examination"
+    StudyExchangeBundle.model_validate(data)
+
+
+def test_report_evidence_round_trips_multiple_documents_and_self_declared_titles() -> (
+    None
+):
+    original = bundle()
+    source = StudyReportSource(
+        report_uuid=UUID(int=5),
+        report_version=2,
+        author_profession=AnnotationProfession.NURSE,
+        author_academic_titles=[
+            AnnotationAcademicTitle.MSC,
+            AnnotationAcademicTitle.DOCTORATE,
+        ],
+        source_document_uuids=[UUID(int=7), UUID(int=6)],
+    )
+    original.collections[0] = original.collections[0].model_copy(
+        update={"report_source": source}
+    )
+    exported = study_exchange_to_xlsx(original)
+    assert study_exchange_from_xlsx(exported).collections[0].report_source == source
+    workbook = load_workbook(BytesIO(exported))
+    sheet = workbook["Report sources"]
+    assert sheet.cell(2, 4).value == "Pflegefachkraft"
+    assert sheet.cell(2, 5).value == "Master (M.Sc.), Doktorgrad"
+    assert [sheet.cell(row, 6).value for row in (2, 3)] == [
+        str(UUID(int=6)),
+        str(UUID(int=7)),
+    ]
+    workbook.close()
 
 
 def test_lossless_workbook_preserves_package_and_ledger() -> None:
@@ -249,8 +348,18 @@ def test_readable_observations_keep_lesion_identity_and_scalar_types(
         packages=[snapshot],
         collections=[StudyCollectionRecord.model_validate(payload)],
     )
-    workbook = load_workbook(BytesIO(study_exchange_to_xlsx(updated)))
+    exported = study_exchange_to_xlsx(updated)
+    assert study_exchange_from_xlsx(exported).model_dump(
+        mode="json"
+    ) == updated.model_dump(mode="json")
+    workbook = load_workbook(BytesIO(exported))
     sheet = workbook["Observations"]
+    assert sheet.max_row == 3
+    assert (
+        sheet.cell(2, 1).value
+        == sheet.cell(3, 1).value
+        == workbook["Collections"].cell(2, 1).value
+    )
     assert sheet.cell(2, 2).value != sheet.cell(3, 2).value
     assert sheet.cell(2, 12).value == value
     assert sheet.cell(2, 12).data_type == cell_type
@@ -310,3 +419,28 @@ def test_hub_study_rows_require_hub_pseudonyms(
             HubTransferStudyResourceRowsPayload.model_validate(
                 {"study_exchange": exchange}
             )
+
+
+@pytest.mark.parametrize("local_reference", ["report", "document"])
+def test_hub_rejects_local_report_source_uuids(local_reference: str) -> None:
+    from lx_dtypes.models.contracts.hub_transfer import (
+        HubTransferStudyResourceRowsPayload,
+    )
+
+    pseudonym = UUID("821d81f1-fb20-8e38-b777-01c67fe03001")
+    local = UUID("821d81f1-fb20-4e38-b777-01c67fe03002")
+    exchange = _with_patient_link(bundle(), pseudonym, pseudonym)
+    exchange.collections[0] = exchange.collections[0].model_copy(
+        update={
+            "report_source": StudyReportSource(
+                report_uuid=local if local_reference == "report" else pseudonym,
+                source_document_uuids=[
+                    local if local_reference == "document" else pseudonym
+                ],
+                report_version=1,
+                author_profession=None,
+            )
+        }
+    )
+    with pytest.raises(ValidationError, match="UUIDv8 pseudonyms"):
+        HubTransferStudyResourceRowsPayload.model_validate({"study_exchange": exchange})

@@ -1,5 +1,6 @@
 name: training_terminology
 version: "1.0.0"
+package_kind: terminology
 description: Synthetic examination terminology for the training preset.
 data:
   files:

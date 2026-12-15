@@ -1,0 +1,61 @@
+version: 1
+tier: domain
+path: rust/src/models
+parent: ../structure.yml
+summary: Shared domain invariants and the knowledge-base validator runtime.
+responsibilities:
+- Validate numeric classification intervals and partitions.
+- Evaluate report-template validators against normalized ledger occurrences.
+- Resolve evidence and determine report concept coverage.
+- Discover and resolve the config files used by knowledge-base module references.
+boundaries:
+- Python models own the public request and result shapes.
+entrypoints:
+- name: Numeric classification contract
+  file: contracts/numeric_classification.rs
+  purpose: Port of contracts/numeric_classification.py interval and partition validation.
+dependencies:
+  internal: []
+  external:
+  - chrono for time contracts
+  - serde and serde_json for reporting JSON
+  - schemars for knowledge-base identity schemas
+submodules:
+- name: interface
+  path: interface
+  manifest: interface/structure.yml
+  summary: Knowledge-base config discovery and contextual module resolution.
+- name: validator_runtime
+  path: knowledge_base/validators/validator_runtime
+  manifest: knowledge_base/validators/validator_runtime/structure.yml
+  summary: Port of knowledge_base/validators/ValidatorRuntime.py ledger comparison.
+- name: report_concept_coverage_builder
+  path: knowledge_base/report_template/report_concept_coverage_builder
+  manifest: knowledge_base/report_template/report_concept_coverage_builder/structure.yml
+  summary: Port of ReportConceptCoverageBuilder.py evidence selection and concept statuses.
+- name: report_template_graph
+  path: knowledge_base/report_template/report_template_graph
+  manifest: knowledge_base/report_template/report_template_graph/structure.yml
+  summary: Native structural diagnostics and property graph topology.
+- name: reported_findings
+  path: knowledge_base/report_template/reported_findings
+  manifest: knowledge_base/report_template/reported_findings/structure.yml
+  summary: Native runtime ledger evidence normalization.
+contracts:
+- name: Python entry point
+  doc: ../../../lx_dtypes/models/contracts/numeric_classification.py
+tests:
+  directory: ../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test numeric_classification
+files:
+- mod.rs
+- contracts/mod.rs
+- knowledge_base/mod.rs
+- knowledge_base/validators/mod.rs
+- knowledge_base/report_template/mod.rs
+- contracts/knowledge_base/mod.rs
+- contracts/time/mod.rs
+- contracts/time_reference/mod.rs
+- contracts/video_segment_timeline/mod.rs
+- contracts/fhir_clinical/mod.rs
+- contracts/german_fhir/mod.rs

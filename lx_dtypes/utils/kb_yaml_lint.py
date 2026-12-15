@@ -17,7 +17,7 @@ from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
 from lx_dtypes.models.knowledge_base import knowledge_base_models_lookup
 from lx_dtypes.utils.parser import (
     CLINICAL_CONCEPT_MODELS,
-    _reject_duplicate_keys,
+    _parse_yaml_document_pyyaml,
     camel_to_snake,
     normalize_model_name,
 )
@@ -109,10 +109,7 @@ def _discover_yaml_files_from_module_config(
 
     raw_text = config_path.read_text(encoding="utf-8")
     try:
-        node = yaml.compose(raw_text)
-        if node is not None:
-            _reject_duplicate_keys(node, set())
-        loaded = yaml.safe_load(raw_text)
+        loaded, _ = _parse_yaml_document_pyyaml(raw_text)
     except yaml.YAMLError as exc:
         problem_mark = getattr(exc, "problem_mark", None)
         line = int(problem_mark.line) + 1 if problem_mark is not None else 1
@@ -911,12 +908,42 @@ def lint_name_version(
     return issues
 
 
+def _german_name_problem(value: object, identifier: str) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return "is missing or empty"
+    if value.strip() == identifier:
+        return "repeats the identifier"
+    return None
+
+
+def _lint_german_names(
+    item: _YamlItem, model_name: str, name: str
+) -> list[KbYamlLintIssue]:
+    """Users see German names; identifiers are never an acceptable display text."""
+    issues: list[KbYamlLintIssue] = []
+    problem = _german_name_problem(item.payload.get("name_de"), name)
+    if problem is not None:
+        issues.append(
+            _issue(
+                code="missing_german_name",
+                severity="error",
+                file=item.file,
+                line=item.line,
+                column=item.column,
+                message=f"'{model_name}' '{name}': name_de {problem}. Provide an "
+                "authored German display name.",
+            )
+        )
+    return issues
+
+
 def _lint_authoring_conventions(
     item: _YamlItem, model_name: str, name: str
 ) -> list[KbYamlLintIssue]:
     issues = lint_name_version(
         name, model_name=model_name, file=item.file, line=item.line, column=item.column
     )
+    issues.extend(_lint_german_names(item, model_name, name))
     if model_name not in _DISPLAY_NAME_MODELS:
         return issues
     missing: list[str] = []

@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Annotated, Literal, cast
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
+
+from lx_dtypes.models.model import DtypesModel
 
 from .json_types import JsonNull
 
@@ -13,6 +15,9 @@ type YamlScalar = str | int | float | bool | JsonNull
 type YamlValue = YamlScalar | list[YamlValue] | dict[str, YamlValue]
 
 PositiveInt = Annotated[int, Field(ge=1)]
+# Constraints must sit on the int branch: a field-level constraint on a union
+# with the JsonNull alias is applied to None and raises TypeError.
+NonNegativeInt = Annotated[int, Field(ge=0)]
 type VideoFrameAnnotationExportFormat = Literal["csv", "json"]
 type VideoFrameAnnotationExportProfile = Literal[
     "legacy_table_v1",
@@ -23,14 +28,10 @@ _TRUE_VALUES = {"1", "true", "yes", "on"}
 _FALSE_VALUES = {"0", "false", "no", "off", ""}
 
 
-class VideoFrameAnnotationExportConfigPayload(BaseModel):
+class VideoFrameAnnotationExportConfigPayload(DtypesModel):
     """Validated YAML config for frame annotation exports."""
 
-    model_config = ConfigDict(
-        extra="forbid",
-        frozen=True,
-        str_strip_whitespace=True,
-    )
+    model_config = ConfigDict(frozen=True, str_strip_whitespace=True)
 
     output_path: str = Field(min_length=1)
     output_dir: str | JsonNull = None
@@ -40,7 +41,7 @@ class VideoFrameAnnotationExportConfigPayload(BaseModel):
     label_id: PositiveInt | JsonNull = None
     information_source_name: str | JsonNull = None
     only_true: bool | JsonNull = None
-    limit: int | JsonNull = Field(default=None, ge=0)
+    limit: NonNegativeInt | JsonNull = None
     load_base_data: bool = False
     export_videos: bool = False
     export_frames: bool = True

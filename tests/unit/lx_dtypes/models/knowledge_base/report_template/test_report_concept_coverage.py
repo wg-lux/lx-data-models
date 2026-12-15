@@ -91,3 +91,69 @@ def test_coverage_rejects_module_version_and_digest_mismatches() -> None:
         coverage.validate_compatibility(
             _identity().model_copy(update={"template_digest": "c" * 64})
         )
+
+
+def test_review_preserves_order_and_uncertainty_without_changing_wire_format() -> None:
+    base = _coverage()
+    concepts = tuple(
+        ReportConceptCoverageItem.model_validate(
+            {
+                **base.concepts[0].model_dump(),
+                "concept_id": key,
+                "applicability": applicability,
+                "validation_status": status,
+            }
+        )
+        for key, applicability, status in (
+            ("unresolved", {"status": "required"}, "unknown"),
+            (
+                "conditional",
+                {"status": "conditional", "rule": "study.enabled"},
+                "missing",
+            ),
+            (
+                "excluded",
+                {"status": "not_applicable", "reason": "excluded"},
+                "undetermined",
+            ),
+            ("uncertain", {"status": "unknown"}, "present"),
+        )
+    )
+    coverage = ReportConceptCoverage(
+        identity=base.identity, provenance=base.provenance, concepts=concepts
+    )
+    encoded = coverage.model_dump_json()
+    assert "review_action" not in encoded
+    items = ReportConceptCoverage.model_validate_json(encoded).review_items(
+        expected_identity=base.identity,
+        expected_evidence_digest=base.provenance.evidence_digest,
+    )
+    assert [(item.concept_id, item.review_action) for item in items] == [
+        ("unresolved", "resolve_evidence"),
+        ("conditional", "check_applicability"),
+        ("uncertain", "check_applicability"),
+    ]
+
+
+def test_review_rejects_ambiguous_or_empty_coverage_and_wrong_identity() -> None:
+    coverage = _coverage()
+    with pytest.raises(ValidationError, match="duplicate concept_id"):
+        ReportConceptCoverage(
+            identity=coverage.identity,
+            provenance=coverage.provenance,
+            concepts=coverage.concepts * 2,
+        )
+    with pytest.raises(ValueError, match="requires coverage concepts"):
+        ReportConceptCoverage(
+            identity=coverage.identity, provenance=coverage.provenance
+        ).review_items(
+            expected_identity=coverage.identity,
+            expected_evidence_digest=coverage.provenance.evidence_digest,
+        )
+    with pytest.raises(ValueError, match="identity"):
+        coverage.review_items(
+            expected_identity=coverage.identity.model_copy(
+                update={"template_name": "other"}
+            ),
+            expected_evidence_digest=coverage.provenance.evidence_digest,
+        )

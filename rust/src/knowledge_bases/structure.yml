@@ -1,0 +1,32 @@
+version: 1
+tier: package
+path: rust/src/knowledge_bases
+parent: ../structure.yml
+summary: Catalog invariants and immutable packaged YAML content digests.
+responsibilities:
+- Validate version identity uniqueness and module defaults.
+- Compute the canonical digest over sorted YAML resources.
+boundaries:
+- Catalog content verification checks package bytes and requires config.yaml. Full knowledge-base assembly and semantic validation use the owning loader.
+entrypoints:
+- name: Catalog metadata
+  file: catalog.rs
+  purpose: Load the catalog and verify the content digests of published packages.
+- name: Resource digest
+  file: digest.rs
+  purpose: Canonical YAML traversal and hash framing.
+dependencies:
+  internal: []
+  external:
+  - serde
+  - sha2
+submodules: []
+contracts:
+- name: Python entry point
+  doc: ../../../lx_dtypes/knowledge_bases.py
+tests:
+  directory: ../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test knowledge_base_catalog
+files:
+- mod.rs
+- python.rs

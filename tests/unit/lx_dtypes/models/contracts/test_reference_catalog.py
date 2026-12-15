@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
 from lx_dtypes.models.contracts.knowledge_base import KnowledgeBaseIdentity
 from lx_dtypes.models.contracts.reference_catalog import ReferenceCatalogPayload
 from lx_dtypes.models.contracts.reference_catalog_snapshot import (
@@ -13,7 +14,9 @@ from lx_dtypes.models.interface.DataLoader import DataLoader
 
 
 def test_packaged_catalog_roundtrip_in_standard_loader():
-    root = Path(str(files("lx_dtypes").joinpath("data")))
+    root = get_packaged_knowledge_base(
+        "endoreg_reference", "1.0.0"
+    ).installed_data_root()
     kb = DataLoader(input_dirs=[root]).load_knowledge_base("endoreg_reference")
     records = [
         record.model_dump(mode="json", by_alias=True)
@@ -119,8 +122,20 @@ def test_catalog_rejects_duplicates_and_dangling_relations():
 def test_optional_packages_have_closed_reference_graphs(
     module: str, count: int
 ) -> None:
-    root = Path(str(files("lx_dtypes").joinpath("data")))
-    kb = DataLoader(input_dirs=[root]).load_knowledge_base(module)
+    kb = DataLoader(
+        input_dirs=[
+            Path(
+                str(
+                    get_packaged_knowledge_base(
+                        module, "1.0.0"
+                    ).verified_resource_directory()
+                )
+            ),
+            get_packaged_knowledge_base(
+                "endoreg_reference", "1.0.0"
+            ).installed_data_root(),
+        ]
+    ).load_knowledge_base(module)
     payload = ReferenceCatalogPayload.model_validate(
         {
             "records": [
@@ -183,3 +198,215 @@ def test_concrete_catalog_discriminator_is_validated_through_base_interface() ->
         _ = invalid.kind
     with pytest.raises(AttributeError):
         _ = CatalogRecordBase().kind
+
+
+def _packaged_records(
+    input_dir: Path, module: str = "endoreg_reference"
+) -> ReferenceCatalogPayload:
+    kb = DataLoader(input_dirs=[input_dir]).load_knowledge_base(module)
+    return ReferenceCatalogPayload.model_validate(
+        {
+            "records": [
+                record.model_dump(mode="json", by_alias=True)
+                for catalog in kb.reference_catalog.values()
+                for record in catalog.payload.records
+            ]
+        }
+    )
+
+
+def test_reference_1_1_0_only_adds_resolved_gender_aliases() -> None:
+    from lx_dtypes.models.contracts.reference_catalog import (
+        GenderAliasReference,
+        ReferenceKind,
+    )
+
+    root = Path(str(files("lx_dtypes").joinpath("data")))
+    released = _packaged_records(
+        get_packaged_knowledge_base("endoreg_reference", "1.0.0").installed_data_root()
+    )
+    current = _packaged_records(root / "release_archive/endoreg_reference/1.1.0")
+    added = [record for record in current.records if record not in released.records]
+    assert all(record in current.records for record in released.records)
+    assert added and all(isinstance(record, GenderAliasReference) for record in added)
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module="endoreg_reference", knowledge_base_version="1.1.0"
+    )
+    # Construction rejects aliases whose gender is absent from the snapshot.
+    ReferenceCatalogSnapshot(
+        identity=identity,
+        payload=current,
+        snapshot_id=ReferenceCatalogSnapshot.content_digest(identity, current),
+    )
+    targets = {
+        record.name: record.gender.name
+        for record in added
+        if isinstance(record, GenderAliasReference)
+    }
+    assert targets["weiblich"] == "female"
+    assert targets["männlich"] == "male"
+    assert {targets[name] for name in ("d", "divers", "diverse")} == {"other"}
+    genders = {
+        record.key[1]
+        for record in current.records
+        if record.kind is ReferenceKind.GENDER
+    }
+    assert not genders & set(targets)
+
+
+@pytest.mark.parametrize(
+    "spelling, normalized",
+    [
+        ("W", "w"),
+        ("  Weiblich ", "weiblich"),
+        ("MÄNNLICH", "männlich"),
+        ("not  given", "not given"),
+    ],
+)
+def test_gender_spelling_normalization(spelling: str, normalized: str) -> None:
+    from lx_dtypes.models.contracts.reference_catalog import normalize_gender_spelling
+
+    assert normalize_gender_spelling(spelling) == normalized
+
+
+@pytest.mark.parametrize("name", ["W", " w", "weib  lich", "", "x" * 256])
+def test_gender_alias_rejects_unnormalized_or_invalid_names(name: str) -> None:
+    with pytest.raises(ValidationError):
+        ReferenceCatalogPayload.model_validate(
+            {
+                "records": [
+                    {
+                        "record_type": "gender_alias",
+                        "name": name,
+                        "gender": {"name": "female"},
+                    }
+                ]
+            }
+        )
+
+
+def test_gender_alias_requires_gender_in_snapshot() -> None:
+    payload = ReferenceCatalogPayload.model_validate(
+        {
+            "records": [
+                {
+                    "record_type": "gender_alias",
+                    "name": "w",
+                    "gender": {"name": "female"},
+                }
+            ]
+        }
+    )
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module="clinical", knowledge_base_version="1.0.0"
+    )
+    with pytest.raises(ValidationError, match="Unresolved reference"):
+        ReferenceCatalogSnapshot(
+            identity=identity,
+            payload=payload,
+            snapshot_id=ReferenceCatalogSnapshot.content_digest(identity, payload),
+        )
+
+
+def test_split_preserves_all_records_and_limits_consumer_dependencies() -> None:
+    root = Path(str(files("lx_dtypes").joinpath("data")))
+    original = _packaged_records(root / "release_archive/endoreg_reference/2.0.0")
+    combined = _packaged_records(root)
+    assert {r.key: r for r in combined.records} == {r.key: r for r in original.records}
+    loader = DataLoader(input_dirs=[root])
+    for consumer, owner in [
+        ("coloreg", "endoreg_annotations"),
+        ("endoreg_green_endoscopy", "endoreg_host"),
+    ]:
+        catalogs = loader.load_knowledge_base(consumer).reference_catalog
+        assert set(catalogs) & {r.kind.value for r in original.records} == set(
+            loader.load_knowledge_base(owner).reference_catalog
+        )
+
+
+@pytest.mark.parametrize(
+    "module, version, count",
+    [
+        ("endoreg_host", "1.0.0", 43),
+        ("endoreg_annotations", "1.0.0", 66),
+        ("endoreg_clinical_reference", "1.0.0", 176),
+        ("endoreg_green_endoscopy", "1.1.0", 196),
+        ("endoreg_reference", "3.0.0", 285),
+    ],
+)
+def test_split_catalogues_resolve_independently(
+    module: str, version: str, count: int
+) -> None:
+    from lx_dtypes.models.contracts.package_snapshot import build_package_snapshot
+
+    root = get_packaged_knowledge_base(module, version).installed_data_root()
+    kb = DataLoader(input_dirs=[root]).load_knowledge_base(module)
+    payload = _packaged_records(root, module)
+    assert len(payload.records) == count
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module=module, knowledge_base_version=version
+    )
+    package = build_package_snapshot(kb) if kb.config.depends_on else None
+    ReferenceCatalogSnapshot(
+        identity=identity,
+        payload=payload,
+        clinical_package=package,
+        snapshot_id=ReferenceCatalogSnapshot.content_digest(
+            identity, payload, clinical_package=package
+        ),
+    )
+
+
+def test_dependency_catalog_snapshot_is_closed_and_pins_source_dates() -> None:
+    from lx_dtypes.models.contracts.adapters import record_to_core_concept
+    from lx_dtypes.models.contracts.package_snapshot import build_package_snapshot
+
+    root = get_packaged_knowledge_base(
+        "endoreg_reference", "2.0.0"
+    ).installed_data_root()
+    kb = DataLoader(input_dirs=[root]).load_knowledge_base("endoreg_reference")
+    payload = _packaged_records(root)
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module="endoreg_reference", knowledge_base_version="2.0.0"
+    )
+    package = build_package_snapshot(kb)
+    reloaded_package = build_package_snapshot(
+        DataLoader(input_dirs=[root]).load_knowledge_base("endoreg_reference")
+    )
+    assert ReferenceCatalogSnapshot.content_digest(
+        identity, payload, clinical_package=package
+    ) == ReferenceCatalogSnapshot.content_digest(
+        identity, payload, clinical_package=reloaded_package
+    )
+    snapshot = ReferenceCatalogSnapshot(
+        identity=identity,
+        payload=payload,
+        clinical_package=package,
+        snapshot_id=ReferenceCatalogSnapshot.content_digest(
+            identity, payload, clinical_package=package
+        ),
+    )
+    assert ReferenceCatalogSnapshot.model_validate_json(
+        snapshot.model_dump_json()
+    ).model_dump(mode="json") == snapshot.model_dump(mode="json")
+    with pytest.raises(ValidationError, match="Unresolved reference"):
+        ReferenceCatalogSnapshot(
+            identity=identity,
+            payload=payload,
+            snapshot_id=ReferenceCatalogSnapshot.content_digest(identity, payload),
+        )
+    raw = snapshot.model_dump(mode="json")
+    raw["clinical_package"] = None
+    with pytest.raises(ValidationError, match="digest mismatch"):
+        ReferenceCatalogSnapshot.model_validate(raw)
+    source = kb.information_source["guideline_quality_in_gi"]
+    assert (
+        record_to_core_concept("information_source", source).model_dump()["date"]
+        == "2025-01-01"
+    )
+    assert (
+        "date"
+        not in record_to_core_concept(
+            "information_source", kb.information_source["unknown"]
+        ).model_dump()
+    )

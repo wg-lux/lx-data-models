@@ -74,6 +74,32 @@ These terms are easy to blur together. Keep them separate:
   A versioned, server-generated evidence contract for the applicable concepts,
   values, validators, and payload paths of one report.
 
+## Native runtime
+
+The normal lx-dtypes wheel includes `lx_dtypes._rust_core`. The Python
+reporting APIs normalize the ledger payload, select template rules, and build
+typed results with localized messages. Rust evaluates the selected rules
+against the captured occurrences and computes evidence and concept coverage.
+Generated classification requirements can report missing values per occurrence.
+
+The native crate lives under `rust/`, with modules grouped by their Python
+domain. The existing Python model imports and shared reporting contracts are
+the host integration surface. Endoreg owns its application HTTP schemas.
+
+The native tests run in the standard `uv run pytest` lane through
+`tests/test_rust_native_core.py`, one item per Cargo test target. Run only the
+native lane with `uv run pytest -m rust`, or deselect it with `-m "not rust"`
+when no Rust toolchain is available. Build the distribution with `uv run lx-dtypes-release build`. The build
+requires a Rust toolchain and a C linker.
+
+That build is tagged for the host (`linux_x86_64`), and PyPI rejects such
+wheels. To build a wheel you can upload, run `make package`. It uses
+`maturin --zig` to build a `manylinux2014` wheel and the sdist. It then runs
+`lx-dtypes-release verify`, which rejects host-only platform tags, and
+`scripts/verify_wheel.py`. `make pypi-upload` verifies the files again and
+uploads only the current version's files with twine. The protected GitHub
+publish workflow builds its wheels in a `manylinux_2_28` container instead.
+
 ## Status Summary
 
 Current state:
@@ -161,8 +187,10 @@ backend resolves that exact registry entry, verifies the loaded artifact
 identity, and rejects package-owned sources. Blank modules never normalize to
 `report_template_examples`.
 
-Versioned resolver calls require either `LX_DTYPES_KB_REGISTRY` or explicit
-`input_dirs`. They never fall back to installed package data roots. Unversioned
+Versioned resolver calls require a registry or explicit `input_dirs`: the
+configured registry (`LX_DTYPES_KB_REGISTRY` or `TERMINOLOGY_ROOT`, see
+[registry location](terminology.md#choose-the-storage-directory)) or an already
+provisioned per-user default. They never fall back to installed package data roots. Unversioned
 library loading remains available for explicit local authoring and test code,
 but is not used by the versioned Django reporting contract.
 
@@ -220,6 +248,42 @@ If you are working from an older report-template summary, these are the importan
   - `condition` rules have explicit structure and requirement references
 - duplicate record names inside one module are now a hard load error with file and line information
 
+## Medication section
+
+Every current packaged template references the shared `report_medications`
+section from the reporting package of the same name. Historical releases remain
+unchanged. The section uses `section_kind: medications` and combines:
+
+- `fields: [{key: medications, source: patient, required: false}]`: the patient's
+  medication list, backed by the existing `PatientMedicalData.medications` /
+  `PatientMedication` contracts.
+- Finding `endoscopy_medication_status`: whether examination medication was given.
+- Repeatable finding `endoscopy_medication_administration`: product and dose,
+  administration route, method, and time, using the existing terminology and
+  `PExamination.patient_findings` payload.
+
+The section is composed once in `data/report_templates/report_medications/`;
+reporting packages declare it as a dependency rather than copying its contents.
+The compiler exports both the patient field and finding input descriptors. Graph
+validation represents the medication list as a patient field and validates the
+examination finding references normally.
+
+Hosts must support the new section kind and resolve the patient-sourced list
+from their medical-data API. Exporting a template does not fetch patient records,
+copy regular medications into examination administrations, or add medication-list
+validation to the examination validator runtime. Existing clinical rules and
+coverage matrices are unchanged; section presence does not certify medication
+completeness. Existing deployed packages and frontend renderers are not updated
+by changing these definitions.
+
+The report-template builder API accepts `section_type: medications`. It emits no
+section record: the generated template lists the shared `report_medications`
+section in `report_sections`. Such a section cannot define fields or findings,
+and a template may contain one. A portable package must list
+`report_medications` in `depends_on`; saving into an installed module requires
+that module's `config.yaml` to declare the same dependency. Both cases are
+rejected otherwise, so a built template never carries an unresolvable reference.
+
 ## How Loading Works
 
 1. `DataLoader.load_module_configs()` discovers module `config.yaml` files.
@@ -249,6 +313,12 @@ Use:
    - `validators.findings_validators` names -> expanded validator dicts when found.
 
 This gives frontend-ready JSON with section and validator detail materialized.
+
+The knowledge-base graph and examination reporting context include a
+`template_hash` for each published template. The SHA-256 digest identifies the
+serialized template projection after removal of runtime identifiers and local
+source paths. Consumers can persist it with the module, knowledge-base version,
+template name, and template version to detect changes to saved report drafts.
 
 Important current behavior:
 
@@ -450,6 +520,26 @@ The validator model layer no longer uses open-ended `Any` for condition values o
 
 ### What each validator validates
 
+Finding, classification, intervention, and unit validator models share query
+defaulting, alignment, and operator/condition checks in `validators/QueryNormalization.py`.
+Missing query targets inherit their top-level values; explicit conflicts are
+rejected. Parsing preserves typed query content without modifying caller-owned
+queries, and validated model dumps can be parsed repeatedly without changing
+their content. Omit `query` to use defaults: explicit `null`, scalar, and list
+queries are now rejected rather than silently replaced with empty queries.
+
+Suggestion workflows use the advisory `lx_dtypes.evaluation.validate_contract`
+API to collect definition errors as a report; direct `model_validate()` calls
+remain strict and raise. A batch contract such as
+`DtypesRootModel[list[FindingsValidator]]` reports errors across definitions,
+including those after an invalid entry. An invalid batch returns `value=None`;
+validate entries individually when valid definitions must remain available.
+Runtime evaluation of parsed rules collects failures and successes across all
+validator families, including unknown references and dependency cycles, without
+stopping at the first failed rule. `ok=False` summarizes the findings; consumers
+should still display the complete diagnostics and suggestions. Invalid package
+loading and programming errors are not converted into successful evaluations.
+
 `findings_validator`
 
 - Target fields: `finding`, `operator`
@@ -531,6 +621,16 @@ This means identifier matching is string-oriented, but condition evaluation oper
 
 ### Functionality package ownership
 
+`models/interface/KnowledgeBase.py` owns KB storage, loading, merging, provenance,
+lookup, and serialization. Its compatibility methods delegate reporting work to
+`KnowledgeBaseReporting.py`, ledger semantic checks to
+`KnowledgeBaseAdmissibility.py`, and core-concept/FHIR exchange to
+`KnowledgeBaseInterop.py` in the same directory. These adapters use the existing
+KB instance and domain engines; they hold no separate record store or cached
+validation state. Public KB method signatures and the historical
+`SemanticAdmissibilityError` import remain available. Strict admissibility and
+advisory runtime diagnostic behavior are unchanged by this separation.
+
 The lx-dtypes maintainers own three sibling packages under
 `lx_dtypes/models/knowledge_base/`:
 
@@ -603,11 +703,17 @@ Runtime and `KnowledgeBase.evaluate_*` methods accept `language="de"` (the
 new default) or `language="en"`. The template `/validate`, `/validate-from-ledger`,
 and single-validator `/validate` API routes accept the same `language` query
 parameter; omitting it returns German messages for lx-annotate. Clients that
-require the previous English wording must explicitly request `language=en`.
+require English messages must explicitly request `language=en`.
 Unsupported languages are rejected, including when validation succeeds.
 
 Only issue `message` text is translated. Codes, identifiers, details, hints,
 result field names, and validation decisions remain language independent.
+Message references prefer the concept's display label in the selected language,
+then its label in the other supported language. Blank labels and labels that
+merely repeat the internal identifier do not count as translations. An identifier
+is a last resort when no human label exists. Ordinary missing-answer prompts
+omit technical rule names; clients should display the message rather than append
+the machine-readable rule identifier or issue code.
 Nested dependency issues use the selected language too. The lx-dtypes
 maintainers own the canonical text catalogue in
 `lx_dtypes/validator_runtime_messages.yml`. The shared `lx_dtypes.language` module

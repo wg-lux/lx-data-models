@@ -1,0 +1,31 @@
+# Analysis choices | StudyVocabulary | load_study_vocabulary
+# Study analysis definitions: statistical methods, design and missing-data policy.
+# Packaged baseline fragment; load_study_vocabulary merges all fragments in a fixed order.
+# Store value as the identifier. Translate de and en. Local edits belong in a deployment
+# override or study_metadata.vocabulary; see docs/guides/study-metadata.md.
+schema_version: '1.0'
+# Form initialization and protocol defaults must stay selectable.
+required:
+  inference_method: [welch_t_test]
+  categorical_method: [fisher_exact]
+  design: [cohort]
+  missing: [error]
+  analysis_status: [draft]
+groups:
+  inference_method:
+    - {value: welch_t_test, de: Unabhängiger t-Test (Welch), en: Independent t-test (Welch)}
+    - {value: paired_t_test, de: Gepaarter t-Test, en: Paired t-test}
+    - {value: linear_regression, de: Multiple lineare Regression, en: Multiple linear regression}
+  categorical_method:
+    - {value: fisher_exact, de: Fisher-Exakt-Test (2×2), en: Fisher exact test (2×2)}
+    - {value: chi_square, de: 'Pearson-Chi-Quadrat (2×2, ohne Yates-Korrektur)', en: 'Pearson chi-square (2×2, uncorrected)'}
+    - {value: diagnostic_accuracy, de: Diagnostische Güte, en: Diagnostic accuracy}
+  design:
+    - {value: cohort, de: Kohorte / randomisierte Studie (Risiko- und Odds-Ratio), en: Cohort / randomized trial (risk and odds ratios)}
+    - {value: case_control, de: Fall-Kontroll-Studie (nur Odds-Ratio), en: Case-control study (odds ratio only)}
+  missing:
+    - {value: error, de: Auswertung abbrechen, en: Stop analysis}
+    - {value: complete_case, de: 'Vollständige Fälle verwenden, Ausschlüsse ausweisen', en: Use complete cases and report exclusions}
+  analysis_status:
+    - {value: draft, de: Entwurf, en: Draft}
+    - {value: ready, de: Auswertbar, en: Ready for analysis}

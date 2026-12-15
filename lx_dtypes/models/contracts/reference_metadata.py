@@ -2,13 +2,13 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from lx_dtypes.models.model import FrozenContractModel
 
 
-class ClassificationSubcategoryDefinition(BaseModel):
+class ClassificationSubcategoryDefinition(FrozenContractModel):
     """Persisted knowledge-base definition accepted by EndoReg 0.2.9."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     choices: list[str]
     default: str | None = None
@@ -22,17 +22,16 @@ class ClassificationSubcategoryDefinition(BaseModel):
             raise ValueError("choices must not be empty")
         if self.default is not None and self.default not in self.choices:
             raise ValueError("default must be one of choices")
-        if self.probability is not None and any(
-            probability < 0.0 or probability > 1.0 for probability in self.probability
+        if any(
+            probability < 0.0 or probability > 1.0
+            for probability in self.probability or ()
         ):
             raise ValueError("probability values must be between 0 and 1")
         return self
 
 
-class ClassificationNumericalDescriptorDefinition(BaseModel):
+class ClassificationNumericalDescriptorDefinition(FrozenContractModel):
     """Persisted numerical descriptor definition used by the YAML knowledge base."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     unit: str
     required: bool

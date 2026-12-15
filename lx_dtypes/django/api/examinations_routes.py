@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, NoReturn, Protocol, TypeVar
+from typing import Any, NoReturn
 
+from lx_dtypes.django.api.route_registry import ReadRoutes
 from lx_dtypes.models.contracts.terminology_catalog import ExaminationCatalogDTO
 from lx_dtypes.terminology.terminology_loader import active_kb_identity
 
@@ -13,16 +14,6 @@ from .findings_routes import (
     _serialize_finding,
 )
 from .request_types import BaseRequest
-
-F = TypeVar("F", bound=Callable[..., Any])
-
-
-class _RouteDecorator(Protocol):
-    def __call__(self, func: F, /) -> F: ...
-
-
-class _TypedApi(Protocol):
-    def get(self, path: str, /) -> _RouteDecorator: ...
 
 
 def _serialize_examination(
@@ -78,13 +69,18 @@ def _serialize_examination(
 
 
 def register_examinations_routes(
-    api: _TypedApi,
+    api: ReadRoutes,
     *,
     orm_models: Callable[[], dict[str, Any]],
     api_error: Callable[[int, str, str], NoReturn],
 ) -> None:
     @api.get("/examinations/")
     def examinations_catalog(request: BaseRequest) -> list[dict[str, Any]]:
+        """List all host examinations with their available findings.
+
+        Findings are filtered by the active knowledge-base version, which stays
+        the same for the whole response. No authentication is required.
+        """
         del request
         # Keep the same module AND version throughout this response.
         module_name, version = active_kb_identity()
@@ -101,6 +97,13 @@ def register_examinations_routes(
 
     @api.get("/examinations/{examination_id}/")
     def examination_detail(request: BaseRequest, examination_id: int) -> dict[str, Any]:
+        """Return one host examination with its available findings.
+
+        Findings are filtered by the active knowledge-base version. No
+        authentication is required.
+
+        Errors: ``404`` if the examination does not exist.
+        """
         del request
         examination_model = orm_models()["Examination"]
         examination = examination_model.objects.filter(id=examination_id).first()

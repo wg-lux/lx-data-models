@@ -1,0 +1,30 @@
+version: 1
+tier: package
+path: rust/src/models/knowledge_base/report_template/report_template_graph
+parent: ../../../structure.yml
+summary: Native report-template diagnostics and ordered property-graph topology.
+responsibilities:
+- Check report sections, their finding references, and field definitions.
+- Produce ordered node and edge operations and relationship weights.
+boundaries:
+- Python owns the report models, localized messages, tokenization hooks, and graph presentation.
+entrypoints:
+- name: Structural diagnostics
+  file: mod.rs
+  purpose: Validate the referenced sections and report structural issues.
+- name: Property graph
+  file: projection.rs
+  purpose: Project sections, fields, findings, and validators to graph operations.
+dependencies:
+  internal: []
+  external:
+  - PyO3 for the compatibility binding
+submodules: []
+contracts:
+- name: Python entry point
+  doc: ../../../../../../lx_dtypes/models/knowledge_base/report_template/ReportTemplateGraph.py
+tests:
+  directory: ../../../../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test report_template_graph
+files:
+- python.rs

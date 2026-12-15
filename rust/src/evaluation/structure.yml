@@ -1,0 +1,28 @@
+version: 1
+tier: domain
+path: rust/src/evaluation
+parent: ../structure.yml
+summary: Port of lx_dtypes/evaluation. Evaluates numeric classification rules without persistence.
+responsibilities:
+- Resolve the rule matching a measurement of a validated partition.
+- Hash the serialized rule contract for result provenance.
+boundaries:
+- Rule invariants remain in models/contracts/numeric_classification.
+entrypoints:
+- name: Numeric classification
+  file: numeric.rs
+  purpose: Port of lx_dtypes/evaluation/numeric.py classify and rules digest.
+dependencies:
+  internal:
+  - ../models
+  external:
+  - sha2
+submodules: []
+contracts:
+- name: Python entry point
+  doc: ../../../lx_dtypes/evaluation/numeric.py
+tests:
+  directory: ../../tests
+  command: cargo test --locked --manifest-path rust/Cargo.toml --test numeric_classification
+files:
+- mod.rs

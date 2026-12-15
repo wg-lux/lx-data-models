@@ -11,6 +11,11 @@ It ties together three parts of the workflow:
 
 ## Read This First
 
+If you want to change a dropdown, first
+[identify its source](study-metadata.md#where-dropdown-values-come-from).
+Use a vocabulary override for local wording and a new terminology release
+for a change in clinical meaning.
+
 For the exact folder layout and complete preset, examination, and optional
 employee examples, start with [Structure of a valid lx-dtypes package](dtypes-package-structure.md).
 The same schema applies to humans, coding agents, and editor-generated packages.
@@ -108,12 +113,23 @@ virtual-environment, or Nix-store wheel path:
 ### Startup bootstrap and migration
 
 - Before Django starts, the deployment runs `lx-dtypes-kb-registry bootstrap`.
-- The CLI requires `--registry` or `LX_DTYPES_KB_REGISTRY` and fails closed when
-  neither is configured.
+- The CLI requires `--registry` or explicit configuration (`LX_DTYPES_KB_REGISTRY`,
+  or a Django `TERMINOLOGY_ROOT`) and fails closed when none is configured. It
+  never falls back to the per-user default registry.
 - If the configured registry file is missing, empty, or has no active selection,
   bootstrap registers packaged provider descriptors and activates the
   configured/default packaged identity.
-- Every package-catalog identity is fully loaded during bootstrap.
+- Every package-catalog identity is fully loaded the first time bootstrap sees
+  it. A successful validation writes a receipt to `validation-receipts.json`
+  next to the registry (mode `0600`). Later runs skip an identity whose
+  registry entry, input files and lx-dtypes version produce the same digest,
+  so restarts do not repeat full validation.
+- Any change to those inputs, a new lx-dtypes release, an unreadable receipts
+  file, or a remote data root re-validates. A failed validation removes the
+  receipt before the error is raised, so the next run validates it again.
+  `--verify` validates every identity regardless of receipts. Hydrated-copy
+  integrity checks run on every bootstrap and are never skipped.
+- The JSON result lists the identities that were `validated` and `reused`.
 - A stale active built-in provider or legacy installed-wheel filesystem entry
   is atomically migrated to the matching current catalog identity.
 - Active custom/imported filesystem identities are preserved. Resolution never
@@ -147,6 +163,16 @@ Because paths are now registry-driven, moving a KB version directory changes onl
 registry state; `config.yaml` remains stable and local.
 
 ### `config.yaml` path normalization model
+
+`DataLoader` builds a knowledge base for authoring and validation. It follows
+the selected module's `depends_on` and `modules` references and reads records
+selected by their manifests. At runtime the registry-aware resolver selects
+an exact module and version. The host separately provisions reference rows.
+
+Keep the standalone resources in the [data inventory](../../lx_dtypes/data/definitions.yml)
+outside `data.files` and `data.dirs`. The study vocabulary, spreadsheet
+suggestions and reference migration rules each have a dedicated reader.
+Import [study setups](#dataset-and-live-cohort-setup-templates) separately.
 
 `DataLoader` discovers `config.yaml` from the resolved `input_dirs`, loads each
 candidate, then calls `KnowledgeBaseConfig.normalize_data_paths(config_file)`.
@@ -364,6 +390,7 @@ This verifies that:
 - Prefer editing module content through `lx-terminology-editor`.
 - Keep the module folder name stable and intentional, because the current Nix package derives its module identity from that folder.
 - Lint before packaging.
+- Never edit a published release in place; publish changes with `scripts/kb_catalog.py new-version` (see [Terminology releases](terminology-releases.md)).
 - Treat the editor ZIP as an authoring handoff, not as an active runtime artifact.
 - Treat the registry entry written by the validated LX-Annotate import as the deployed filesystem handoff.
 - Treat the Nix-installed registry JSON as the deployable handoff artifact.
@@ -371,10 +398,8 @@ This verifies that:
 ## Reproduce and maintain versioned numeric classifications
 
 Owner: **lx_dtypes maintainers**. This section is the canonical workflow for
-the classification-versioning demonstration and publication reconciliation.
-The machine-readable [reconciliation inventory](../data-reconciliation.yml)
-records the compared PR commit, exact MST prefix hashes, counts, and STAR repairs.
-It is an artifact inventory, not a production-readiness assessment.
+the classification-versioning demonstration and the historical STAR and MST
+artifacts it relies on.
 
 ### Run the example
 
@@ -443,7 +468,7 @@ a new version; do not silently fill gaps between integer guideline labels.
 
 The current/default bundle is `lx_dtypes/data/terminology/polyp_size_category/`. Its historical
 release lives at
-`lx_dtypes/data/terminology/versions/polyp_size_category/1.0.0/polyp_size_category/`.
+`lx_dtypes/data/release_archive/polyp_size_category/1.0.0/polyp_size_category/`.
 Each release has these files:
 
 | File | Purpose |
@@ -489,25 +514,22 @@ upper bound must be `null`. Every shared endpoint belongs to exactly one rule.
 This first schema intentionally does not represent multidimensional clinical
 decision rules or domains with an upper limit.
 
-For a new release:
+For a new release, follow [Terminology releases](terminology-releases.md). In
+short:
 
-1. Preserve the previous bundle bytes and its dependencies. Copy into a separate
-   release root, retain the module name, and change `version` in both config and
-   rules. Use new choice names when their meanings change; preserve names for
-   unchanged meanings.
-2. Edit the clinical definitions and rule boundaries together. Keep citations
+1. Run `uv run python scripts/kb_catalog.py new-version polyp_size_category <next-version>`.
+   It retains the previous bundle bytes and dependencies, sets `version` in
+   `config.yaml` and updates the catalog and bundle pins.
+2. Set the same version in the rules sidecar (the tool lists files that still
+   mention the old version). Use new choice names when their meanings change;
+   preserve names for unchanged meanings.
+3. Edit the clinical definitions and rule boundaries together. Keep citations
    and applicability precise. Update the synthetic expected-result fixture when
-   intentionally extending the comparison.
-3. Register the new artifact for authoring using `kb-registry add` with an
+   intentionally extending the comparison. Then run
+   `uv run python scripts/kb_catalog.py refresh-digest polyp_size_category`.
+4. Register the new artifact for authoring using `kb-registry add` with an
    `--input-dir` scoped to that release root. Broad roots containing several
    versions of the same module are not a version-selection mechanism.
-4. Before packaging, add a distinct `(module_name, version)` entry to
-   `lx_dtypes/data/catalog.json`. Exactly one release per logical module has
-   `default: true`. Compute `content_sha256` using
-   `lx_dtypes.knowledge_bases.knowledge_base_content_sha256(Path(resource_root))`
-   with the actual local bundle directory. The digest includes YAML paths and
-   bytes, including the rules sidecar and dependencies nested inside the bundle.
-   Preserve historical catalog entries; never change their bytes in place.
 5. Bootstrap a separate test registry, run the example and the checks below,
    and review the clinical changes independently of structural validity.
 
@@ -533,11 +555,11 @@ uv run make -C docs linkcheck
 The KB linter checks the selected concept files. The versioning tests separately
 validate the rules sidecar, real ledger preservation, boundaries, identity
 mismatches, unavailable versions and strict inputs. MST reconciliation verifies
-the PR additions byte-for-byte against the existing source prefixes and validates
+the earlier MST additions byte-for-byte against the existing source prefixes and validates
 the full core graph. These checks establish software consistency, not a complete
 independent audit against every clinical source table.
 
-### Reconcile the manuscript
+### Historical STAR and MST artifacts
 
 The historical `demo-data/star_upper_gi` is retained unchanged as evidence; new
 examples should resolve a catalog artifact. Its 22 findings, 21 classifications
@@ -552,18 +574,14 @@ descriptions inherited from the demo. It is a reproducibility artifact, not an
 updated clinical reporting interface. These warnings do not affect core-reference
 validation or the numeric comparison; the operational STAR default remains 0.1.2.
 
-The two MST files in PR #32 were already present before the Excel reconciliation.
-That historical artifact had 357 findings, 39 classifications, 285 choices,
-142 indications, 40 interventions and 12 examinations. Those counts describe
-that artifact, not complete structured coverage of MST. The PDF check of §7.3
-concerned actions and outcomes only. The supplied Excel workbook separately
-contains an explicit five-level `Adv event severity` sheet; the importer below
-uses that sheet as its severity source.
-
-The [editorial replacement specification](../manuscript-reconciliation.yml)
-and `scripts/revise_lxdm_manuscript.py` produce a separate revised DOCX with an
-audit of replacements. They never overwrite the original. Follow the command
-in that YAML file; review the resulting document before submitting it.
+Before the Excel import, the MST 3.0 artifact had 357 findings, 39
+classifications, 285 choices, 142 indications, 40 interventions and 12
+examinations. Those counts describe that artifact, not complete structured
+coverage of MST. A targeted check against section 7.3 of the
+[MST 3.0 PDF](https://www.worldendo.org/assets-craft/pdf/resources/mst-3-0.pdf)
+covered actions and outcomes only; that section contains no severity table.
+The Excel workbook contains an explicit five-level `Adv event severity` sheet,
+and the importer below uses that sheet as its severity source.
 
 ### Reproduce the MST 3.0 Excel import
 
@@ -636,18 +654,18 @@ Source limitations and interpretation decisions are explicit:
 This is terminology and reporting support; it does not establish clinical
 approval or downstream host persistence of every new field.
 
-## Related Guides
-
-- KB linting details: `docs/guides/kb-yaml-linting.md`
-- Terminology editor workflow: `lx-terminology-editor/README.md`
-- Monorepo overview of local publication: `/home/admin/endoreg-db/README.md`
-
 ## Dataset and live-cohort setup templates
 
-The packaged [`research.yml`](../../lx_dtypes/data/study_metadata/research.yml)
+A study setup (`StudySetupDefinition`) is a standalone YAML document that
+defines the image/video datasets and saved live cohorts of one research project.
+It is not a knowledge-base record: it only references exact `module@version`
+concepts from installed packages. See
+[Study documents at a glance](study-metadata.md#study-documents-at-a-glance)
+for how it relates to study presets, exchange bundles, and deployment setups.
+
+The packaged [`research.yml`](../../lx_dtypes/data/studies/research.yml)
 defines image/video datasets and saved live cohort definitions. It is a separate
-versioned contract from clinical knowledge-base bundles. Its canonical scope and
-readiness record is `endoreg-db/feature-tracking/DtypesStudyDefinitions.yml`.
+versioned contract from clinical knowledge-base bundles.
 
 Validate without database access:
 
@@ -656,7 +674,7 @@ from importlib.resources import files
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
 from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
 
-raw = files("lx_dtypes").joinpath("data/study_metadata/research.yml").read_text()
+raw = files("lx_dtypes").joinpath("data/studies/research.yml").read_text()
 setup = parse_study_setup_yaml(raw)
 schema = StudySetupDefinition.model_json_schema()
 ```
@@ -686,3 +704,82 @@ selecting an active dataset, training, or taking a reviewed export snapshot.
 Validation does not provision database rows. Authorized dry-run/import, immutable
 owner-scoped provenance and concurrency protection are separate host requirements
 tracked in the feature YAML; this parser does not provide those operations.
+
+For numeric variable configuration, hypothesis tests and regression in saved study
+setup, see [Configured study inference](study-inference.md).
+
+### Setup digest and analysis digest
+
+The **setup digest** is the `content_sha256` property of a parsed
+`StudySetupDefinition`. It is a SHA-256 hash, written as 64 lowercase
+hexadecimal characters, of the document's canonical JSON form: the validated
+model serialized with sorted keys and no extra whitespace.
+
+- YAML comments, formatting, key order and the
+  [authoring shorthands](study-metadata.md#authoring-shorthands) do not change
+  the digest. Any change to content does, including a display name.
+- Empty optional blocks are dropped before hashing: an absent or empty
+  `finding_tags`, and, in each cohort's `study_metadata`, empty
+  `analysis_definitions`, `text_extraction`, `classification_text_extraction`
+  and `label_presentation`. A document imported before these fields existed
+  therefore keeps its original digest.
+
+Hosts use the setup digest as the identity of the imported content. The import
+result (`StudySetupImportResult`) reports it. endoreg-db stores it on an
+immutable import receipt, one per owner, `definition_id` and
+`definition_version`, and rejects a receipt whose definition no longer hashes
+to the recorded digest. Changed content therefore needs a new
+`definition_version`.
+
+The **analysis digest** identifies one statistical analysis, not a whole setup.
+`lx_dtypes.stats.evaluate_study_dataset` returns it as `analysis_digest` in its
+result: `sha256:` followed by the SHA-256 hash of the canonical JSON of the
+`StudyAnalysisDefinition` that was evaluated. A result can thus be traced back
+to the exact analysis configuration that produced it. See
+[Dataset study statistics](cross-layer-validation.md#dataset-study-statistics).
+
+`content_sha256` names three different digests in this project. Check which
+document you are reading:
+
+| Where | What it hashes |
+| --- | --- |
+| Terminology release catalog | The YAML files of one packaged release. See [Terminology releases](terminology-releases.md#concepts). |
+| Deployment setup v2 | The complete resolved package dependency closure, produced by planning. See [Deployment setup v2](dtypes-package-structure.md#deployment-setup-v2). |
+| `StudySetupDefinition` | The setup document's own canonical content, as described above. |
+
+### Finding tags for study setup
+
+Put reusable search terms in the terminology finding’s `tags` list. Use
+`finding_tags` in a portable study setup for additional assignments to findings
+already installed on the host. There is no need to repeat package tags here.
+The mapping sits alongside `datasets` and `cohorts`. Each canonical finding
+name maps to a nonempty list of unique tags of up to 100 characters each.
+Omitting the mapping and writing `finding_tags: {}` give the same
+[setup digest](#setup-digest-and-analysis-digest).
+
+```yaml
+finding_tags:
+  hip_replacement_surgery: [study_history]
+```
+
+The host checks finding names and vocabulary permissions during validation
+and dry runs. Import records these assignments as system-supplied study
+configuration. Replaying the same version preserves existing assignments.
+
+For example, the `lx_findings/former_events/surgery.yaml` terminology records
+already supply `event`. Register a new package version when changing those records.
+
+During clinical reference import, the host links those names to its shared
+finding vocabulary with source `system`. Authorized users can add an association
+with source `human` to the same finding, including for a tag already supplied
+by the system. The first human assignment retains its author. These are
+definition-level labels. Training an NER model on text spans also requires
+example text, offsets, and reviewed entity labels.
+
+## Related Guides
+
+- [Terminology releases](terminology-releases.md): versioning, integrity errors and `scripts/kb_catalog.py`
+- [KB YAML linting](kb-yaml-linting.md)
+- [Terminology](terminology.md)
+- [Structure of a valid lx-dtypes package](dtypes-package-structure.md)
+- [Study documents and shared study metadata](study-metadata.md): study documents at a glance

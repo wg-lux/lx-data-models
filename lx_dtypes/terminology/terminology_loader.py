@@ -2,64 +2,48 @@
 
 from __future__ import annotations
 
-import os
 from functools import lru_cache
+from importlib import import_module
 from pathlib import Path
 
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
-from platformdirs import user_data_path
 
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
+from lx_dtypes.models.interface.registry_location import (
+    REGISTRY_FILENAME,
+    absolute_configured_path,
+    effective_registry_path,
+)
 from lx_dtypes.terminology.terminology_service import (
     TerminologyError,
     TerminologyService,
 )
 
 
-def _terminology_root(path: str | Path | None = None) -> Path:
-    """Explicit argument > Django setting > per-user standalone storage.
-
-    Missing/None means use the default. Invalid explicit values remain errors.
-    This function resolves a location; it does not create or hydrate it.
-    """
-    configured: object = path
-
-    # Honour a selected but not-yet-evaluated Django settings module too.
-    # A standalone Python caller need not configure Django just for this path.
-    if configured is None and (
-        settings.configured or os.environ.get("DJANGO_SETTINGS_MODULE")
-    ):
-        configured = getattr(settings, "TERMINOLOGY_ROOT", None)
-
-    if configured is None:
-        configured = (
-            user_data_path("lx-dtypes", appauthor=False, ensure_exists=False)
-            / "terminology"
-        )
-
-    if not isinstance(configured, (str, Path)) or not str(configured).strip():
-        raise ImproperlyConfigured(
-            f"TERMINOLOGY_ROOT must be an absolute path or None; got {configured!r}"
-        )
-
-    root = Path(configured)
-    if not root.is_absolute():
-        raise ImproperlyConfigured(
-            f"TERMINOLOGY_ROOT must be an absolute path; got {configured!r}"
-        )
-
-    return root.resolve()
+def _registry_path(root: str | Path | None = None) -> Path:
+    """Return the registry file for an explicit root or the shared lookup rule."""
+    if root is not None:
+        return absolute_configured_path(root, "TERMINOLOGY_ROOT") / REGISTRY_FILENAME
+    return effective_registry_path()
 
 
 def hydrate_shipped_terminology(path: str | Path | None = None) -> Path:
     """Seed the configured registry from lx_dtypes/data, preserving existing edits."""
-    service = TerminologyService(
-        registry_path=_terminology_root(path) / "registry.json",
-    )
+    service = TerminologyService(registry_path=_registry_path(path))
     service.provision()
     return service.registry_path
+
+
+def _review_selection(module: str, version: str) -> None:
+    if not settings.configured:
+        return
+    host = getattr(settings, "LX_DTYPES_HOST_MODELS_MODULE", None)
+    if host:
+        review = getattr(import_module(host), "require_terminology_review", None)
+        if not callable(review):
+            raise ValueError("Configured host lacks terminology review integration")
+        review(module, version)
 
 
 @lru_cache(maxsize=1)
@@ -70,7 +54,7 @@ def get_terminology_service() -> TerminologyService:
     explicitly during deployment or in a test fixture that needs editable data.
     """
     return TerminologyService(
-        registry_path=_terminology_root() / "registry.json",
+        registry_path=_registry_path(), review_selection=_review_selection
     )
 
 

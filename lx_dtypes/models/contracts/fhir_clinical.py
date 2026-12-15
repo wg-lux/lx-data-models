@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Annotated, Literal, Self, TypeVar
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     StrictBool,
@@ -13,10 +12,13 @@ from pydantic import (
     model_validator,
 )
 
+from lx_dtypes import _rust_core
+from lx_dtypes.models.model import DtypesModel
+
 FhirId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9.-]+$")]
 
 
-class FhirModel(BaseModel):
+class FhirModel(DtypesModel):
     """Small, lossless FHIR R4 contract base for fixture-driven validation."""
 
     model_config = ConfigDict(
@@ -67,17 +69,7 @@ class FhirObservationComponent(FhirModel):
 
     @model_validator(mode="after")
     def validate_single_value(self) -> Self:
-        _reject_unrepresented_values(self)
-        values = (
-            self.valueQuantity,
-            self.valueString,
-            self.valueBoolean,
-            self.valueInteger,
-            self.valueDecimal,
-            self.valueCodeableConcept,
-        )
-        if sum(value is not None for value in values) != 1:
-            raise ValueError("Observation.component requires exactly one value[x]")
+        _validate_observation_values(self, component=True, has_components=False)
         return self
 
 
@@ -112,29 +104,33 @@ class FhirObservation(FhirModel):
 
     @model_validator(mode="after")
     def validate_result_value(self) -> Self:
-        _reject_unrepresented_values(self)
-        values = (
-            self.valueQuantity,
-            self.valueString,
-            self.valueBoolean,
-            self.valueInteger,
-            self.valueDecimal,
-            self.valueCodeableConcept,
+        _validate_observation_values(
+            self, component=False, has_components=bool(self.component)
         )
-        if sum(value is not None for value in values) > 1:
-            raise ValueError("Observation permits at most one top-level value[x]")
-        if not any(value is not None for value in values) and not self.component:
-            raise ValueError("Observation requires a value[x] or component")
         return self
 
 
-def _reject_unrepresented_values(model: FhirModel) -> None:
-    # Retaining an unsupported choice as an extra field would bypass value[x]
-    # cardinality checks and allow ambiguous clinical interpretation.
-    if any(key.startswith("value") for key in (model.model_extra or {})):
-        raise ValueError("Unsupported Observation value[x] in this clinical contract")
-    if (model.model_extra or {}).get("dataAbsentReason") is not None:
-        raise ValueError("dataAbsentReason requires a supported absent-result contract")
+def _validate_observation_values(
+    model: FhirObservation | FhirObservationComponent,
+    *,
+    component: bool,
+    has_components: bool,
+) -> None:
+    extra = model.model_extra or {}
+    _rust_core.fhir_validate_observation_values(
+        component,
+        has_components,
+        list(extra),
+        extra.get("dataAbsentReason") is not None,
+        [
+            model.valueQuantity is not None,
+            model.valueString is not None,
+            model.valueBoolean is not None,
+            model.valueInteger is not None,
+            model.valueDecimal is not None,
+            model.valueCodeableConcept is not None,
+        ],
+    )
 
 
 class FhirCondition(FhirModel):
@@ -192,7 +188,7 @@ class FhirClinicalBundleEntry(FhirModel):
     request: FhirBundleRequest | None = None
 
 
-class ResolvedDiagnosticReport(BaseModel):
+class ResolvedDiagnosticReport(DtypesModel):
     patient: FhirPatient
     report: FhirDiagnosticReport
     observations: list[FhirObservation]
@@ -204,17 +200,17 @@ class FhirClinicalBundle(FhirModel):
     entry: list[FhirClinicalBundleEntry] = Field(min_length=1)
 
     def resource_index(self) -> dict[str, ClinicalFhirResource]:
-        index: dict[str, ClinicalFhirResource] = {}
+        aliases: list[list[str]] = []
         for entry in self.entry:
             resource = entry.resource
             keys = [f"{resource.resourceType}/{resource.id}"]
             if entry.fullUrl:
                 keys.append(entry.fullUrl)
-            for key in set(keys):
-                if key in index:
-                    raise ValueError("Duplicate FHIR reference target")
-                index[key] = resource
-        return index
+            aliases.append(list(set(keys)))
+        return {
+            key: self.entry[position].resource
+            for key, position in _rust_core.fhir_reference_index(aliases)
+        }
 
     def resolve_reference(
         self,
@@ -242,25 +238,16 @@ class FhirClinicalBundle(FhirModel):
         self._validate_clinical_links(self.resource_index())
 
     def _validate_clinical_links(self, index: dict[str, ClinicalFhirResource]) -> None:
-        for entry in self.entry:
-            resource = entry.resource
-            if isinstance(resource, (FhirObservation, FhirCondition)):
-                self._resolve_reference(index, resource.subject, FhirPatient)
-            elif isinstance(resource, FhirDiagnosticReport):
-                patient = self._resolve_reference(index, resource.subject, FhirPatient)
-                for result in resource.result:
-                    observation = self._resolve_reference(
-                        index, result, FhirObservation
-                    )
-                    observation_patient = self._resolve_reference(
-                        index,
-                        observation.subject,
-                        FhirPatient,
-                    )
-                    if observation_patient is not patient:
-                        raise ValueError(
-                            "DiagnosticReport and Observation reference different patients"
-                        )
+        resources = {id(entry.resource): entry.resource for entry in self.entry}
+        resources.update((id(resource), resource) for resource in index.values())
+        _rust_core.fhir_validate_clinical_links(
+            [id(entry.resource) for entry in self.entry],
+            {reference: id(resource) for reference, resource in index.items()},
+            {
+                identity: _clinical_link_fields(resource)
+                for identity, resource in resources.items()
+            },
+        )
 
     def resolved_reports(self) -> list[ResolvedDiagnosticReport]:
         index = self.resource_index()
@@ -283,6 +270,22 @@ class FhirClinicalBundle(FhirModel):
                 )
             )
         return resolved
+
+
+def _clinical_link_fields(
+    resource: ClinicalFhirResource,
+) -> tuple[str, str | None, list[str]]:
+    if isinstance(resource, FhirObservation):
+        return "Observation", resource.subject.reference, []
+    if isinstance(resource, FhirCondition):
+        return "Condition", resource.subject.reference, []
+    if isinstance(resource, FhirDiagnosticReport):
+        return (
+            "DiagnosticReport",
+            resource.subject.reference,
+            [result.reference for result in resource.result],
+        )
+    return ("Patient" if isinstance(resource, FhirPatient) else "Other"), None, []
 
 
 __all__ = [

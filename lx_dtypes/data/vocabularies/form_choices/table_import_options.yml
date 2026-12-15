@@ -1,0 +1,34 @@
+# Spreadsheet import choices | StudyVocabulary | load_study_vocabulary
+# Delimiter, encoding, mapping source and date format pickers of the table importer.
+# Header and value suggestions live in ../table_import_vocabulary.yml.
+# Packaged baseline fragment; load_study_vocabulary merges all fragments in a fixed order.
+# Store value as the identifier. Translate de and en. Local edits belong in a deployment
+# override or study_metadata.vocabulary; see docs/guides/study-metadata.md.
+schema_version: '1.0'
+# Form initialization and protocol defaults must stay selectable.
+required:
+  delimiter: [';', ',']
+  encoding: [utf-8-sig]
+  mapping_source: [column, constant]
+  concept_kind: [finding]
+groups:
+  delimiter:
+    - {value: ';', de: Semikolon (;), en: Semicolon (;)}
+    - {value: ',', de: 'Komma (,)', en: 'Comma (,)'}
+    - {value: "\t", de: Tabulator, en: Tab}
+    - {value: '|', de: Senkrechter Strich (|), en: Vertical bar (|)}
+  encoding:
+    - {value: utf-8-sig, de: UTF-8, en: UTF-8}
+    - {value: cp1252, de: Windows-1252, en: Windows-1252}
+  mapping_source:
+    - {value: constant, de: Für alle Zeilen gleich, en: Same for all rows}
+    - {value: column, de: Aus einer Spalte, en: From a column}
+  concept_kind:
+    - {value: finding, de: Befund, en: Finding}
+    - {value: examination, de: Untersuchung, en: Examination}
+  date_format:
+    - {value: '%d.%m.%Y', de: TT.MM.JJJJ, en: DD.MM.YYYY}
+    - {value: '%d.%m.%y', de: TT.MM.JJ, en: DD.MM.YY}
+    - {value: '%d/%m/%Y', de: TT/MM/JJJJ, en: DD/MM/YYYY}
+    - {value: '%m/%d/%Y', de: MM/TT/JJJJ, en: MM/DD/YYYY}
+    - {value: '%Y-%m-%d', de: JJJJ-MM-TT, en: YYYY-MM-DD, selectable: false}

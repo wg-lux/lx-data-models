@@ -18,6 +18,7 @@ from lx_dtypes.knowledge_bases import (
 )
 from lx_dtypes.models.interface import remote_data_roots
 from lx_dtypes.models.interface.data_roots import package_data_root
+from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     KnowledgeBaseIdentityRequiredError,
     KnowledgeBaseRegistryError,
@@ -28,6 +29,7 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     load_knowledge_base,
     load_module_config,
     resolve_default_data_root,
+    reuse_knowledge_base_config_discovery,
 )
 
 
@@ -48,6 +50,32 @@ def _write_kb_root(root: Path, *, module_name: str, version: str) -> None:
         )
         + "\n"
     )
+
+
+def test_versioned_loads_share_config_discovery_within_a_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("first", "second"):
+        _write_kb_root(tmp_path, module_name=name, version="1.0.0")
+    scans: list[list[Path]] = []
+    original = DataLoader.fetch_config_yamls
+
+    def record_scan(loader: DataLoader) -> list[Path]:
+        scans.append(loader.input_dirs)
+        return original(loader)
+
+    monkeypatch.setattr(DataLoader, "fetch_config_yamls", record_scan)
+    with reuse_knowledge_base_config_discovery():
+        for name in ("first", "second"):
+            kb = load_knowledge_base(name, version="1.0.0", input_dirs=[tmp_path])
+            assert (kb.config.name, kb.config.version) == (name, "1.0.0")
+    assert scans == [[tmp_path]]
+
+    _write_kb_root(tmp_path, module_name="third", version="1.0.0")
+    with reuse_knowledge_base_config_discovery():
+        kb = load_knowledge_base("third", version="1.0.0", input_dirs=[tmp_path])
+        assert kb.config.name == "third"
+    assert scans == [[tmp_path], [tmp_path]]
 
 
 def _write_unit_module(

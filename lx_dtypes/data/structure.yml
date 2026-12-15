@@ -11,8 +11,29 @@ boundaries:
 - Context metadata is not a KB record or package config.yaml
 - Patient data, runtime registries, and generated exports do not belong here
 entrypoints:
+- name: ColoReg clinical terminology
+  file: terminology/coloreg_terminology/config.yaml
+  purpose: Reusable resection concepts and validators independent of host annotation labels.
+- name: ColoReg annotation mappings
+  file: report_templates/coloreg/annotation_mappings.yml
+  purpose: Exact-version segment and frame evidence rules and report-to-segment review hints.
+- name: migrated information sources
+  file: terminology/endoreg_information_sources/config.yaml
+  purpose: Terminology ownership for source identities and dates referenced by application records.
+- name: Application reference catalogue
+  file: reference_data/endoreg_reference/config.yaml
+  purpose: EndoReg 3.0 assembles three application packages while prior releases remain archived.
+- name: EndoReg host
+  file: reference_data/endoreg_host/config.yaml
+  purpose: Centres, equipment, document processing, gender and tags.
+- name: EndoReg annotations
+  file: reference_data/endoreg_annotations/config.yaml
+  purpose: Labels, label sets, segmentation and model metadata.
+- name: EndoReg clinical reference
+  file: reference_data/endoreg_clinical_reference/config.yaml
+  purpose: Clinical application records that reference terminology-owned units and information sources.
 - name: ColoReg study analyses
-  file: study_metadata/coloreg_resection.yml
+  file: studies/coloreg_resection.yml
   purpose: Versioned comparison hypotheses with explicit executable descriptive rules and unresolved protocol drafts
 - name: Resource guide
   file: README.md
@@ -22,7 +43,16 @@ entrypoints:
   purpose: Canonical package and provenance inventory
 - name: Catalog
   file: catalog.json
-  purpose: Published release identities and digests
+  purpose: Published release identities, digests and reviewed package kinds
+- name: Study vocabulary baseline
+  file: vocabularies/form_choices/patient_documents.yml
+  purpose: First of the domain fragments merged by load_study_vocabulary; see STUDY_VOCABULARY_FRAGMENTS
+- name: Table import suggestions
+  file: vocabularies/table_import_vocabulary.yml
+  purpose: Header aliases and exact value suggestions reviewed by the importing host
+- name: Reference migrations
+  file: migrations/reference_migrations.yml
+  purpose: Reviewed field changes for migrating host reference rows into an exact target release
 dependencies:
   internal:
   - ../models
@@ -38,7 +68,13 @@ tests:
   command: uv run pytest tests/unit/lx_dtypes/test_packaged_knowledge_bases.py tests/unit/lx_dtypes/test_packaged_report_templates.py
     -q
 files:
+- report_templates/report_medications
+- report_templates/report_electrosurgery
+- vocabularies
+- migrations
 - terminology
 - report_templates
-- study_metadata
+- reference_data
+- release_archive
+- studies
 - video_masks

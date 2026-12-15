@@ -232,3 +232,6 @@ standardized_dataset/**
 /storage/
 /data/
 /docs/data/
+
+# Local Rust build output
+/rust/target/

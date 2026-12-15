@@ -1,9 +1,20 @@
+"""Graph representation and structural validation of report templates.
+
+A template is projected into a directed graph of sections, findings,
+classifications, data fields, and validators. Structural validation walks this
+graph to report missing or inconsistent references before a template is used.
+"""
+
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from lx_dtypes import _rust_core
+from lx_dtypes.language import DEFAULT_LANGUAGE, LanguageCode, validate_language
+from lx_dtypes.models.model import DtypesModel
 
 from .PropertyGraph import PropertyGraph, PropertyGraphEdge, PropertyGraphNode
 from .ReportTemplate import ReportTemplate
@@ -19,34 +30,6 @@ if TYPE_CHECKING:
     from .ReportTemplateSection import ReportTemplateSection
 
 
-_PATIENT_DATA_FIELD_KEYS = {
-    # Shipped STAR and DGVS context fields are resolved by the host through
-    # each field's declared patient / patient_examination source.
-    "name",
-    "date_of_birth",
-    "examination_date",
-    "examiner",
-    "assisting_personnel",
-    "device_identification",
-    "relevant_images",
-    "patient_birth_date",
-    "patient_gender",
-    "patient_age",
-    "patient_identifier",
-    "patient_id",
-    "center",
-    "indication",
-}
-
-_HISTORY_FIELD_KEYS = {
-    "previous_examinations",
-    "previous_examination_count",
-    "prior_findings_summary",
-    "previous_interventions",
-    "previous_histology_summary",
-}
-
-
 def _tokenize(text: str | None) -> list[str]:
     if not text:
         return []
@@ -54,7 +37,16 @@ def _tokenize(text: str | None) -> list[str]:
     return [part for part in normalized.split() if part]
 
 
-class ReportTemplateGraphNode(BaseModel):
+class ReportTemplateGraphNode(DtypesModel):
+    """Node in a report template graph.
+
+    Attributes:
+        node_id: Unique identifier of the form ``"<node_type>:<name>"``.
+        node_type: Kind of template element the node represents.
+        name: Element name.
+        tokens: Lowercase search tokens derived from the element's labels.
+    """
+
     node_id: str
     node_type: Literal[
         "template",
@@ -69,10 +61,13 @@ class ReportTemplateGraphNode(BaseModel):
     tokens: list[str] = Field(default_factory=list)
 
     def as_ddict(self) -> ReportTemplateGraphNodeDataDict:
+        """Return the node as a typed dictionary."""
         return cast(ReportTemplateGraphNodeDataDict, self.model_dump(mode="python"))
 
 
-class ReportTemplateGraphEdge(BaseModel):
+class ReportTemplateGraphEdge(DtypesModel):
+    """Directed, weighted edge between two report template graph nodes."""
+
     source_node_id: str
     target_node_id: str
     edge_type: Literal[
@@ -87,10 +82,23 @@ class ReportTemplateGraphEdge(BaseModel):
     weight: float = 1.0
 
     def as_ddict(self) -> ReportTemplateGraphEdgeDataDict:
+        """Return the edge as a typed dictionary."""
         return cast(ReportTemplateGraphEdgeDataDict, self.model_dump(mode="python"))
 
 
-class ReportTemplateGraph(BaseModel):
+class ReportTemplateGraph(DtypesModel):
+    """Directed graph of a report template and its referenced elements.
+
+    Attributes:
+        template_name: Name of the template.
+        examination: Examination the template reports on.
+        start_node_id: First section node, or the template node if there are
+            no sections.
+        ordered_section_node_ids: Section nodes in report order.
+        nodes: All graph nodes.
+        edges: All graph edges.
+    """
+
     template_name: str
     examination: str
     start_node_id: str
@@ -99,28 +107,45 @@ class ReportTemplateGraph(BaseModel):
     edges: list[ReportTemplateGraphEdge] = Field(default_factory=list)
 
     def as_ddict(self) -> ReportTemplateGraphDataDict:
+        """Return the graph as a typed dictionary."""
         return cast(ReportTemplateGraphDataDict, self.model_dump(mode="python"))
 
 
-class ReportTemplateStructureIssue(BaseModel):
+class ReportTemplateStructureIssue(DtypesModel):
+    """Problem found while validating a template's structure.
+
+    Attributes:
+        code: Stable machine-readable issue code.
+        message: Localized description.
+        level: ``"error"`` blocks use of the template; ``"warning"`` does not.
+        node_id: Graph node the issue refers to, if any.
+    """
+
     code: str
     message: str
     level: Literal["error", "warning"] = "error"
     node_id: str | None = None
 
     def as_ddict(self) -> ReportTemplateStructureIssueDataDict:
+        """Return the issue as a typed dictionary."""
         return cast(
             ReportTemplateStructureIssueDataDict, self.model_dump(mode="python")
         )
 
 
-class ReportTemplateStructureValidationResult(BaseModel):
+class ReportTemplateStructureValidationResult(DtypesModel):
+    """Outcome of structural validation for one report template.
+
+    ``ok`` is ``False`` when at least one issue has level ``"error"``.
+    """
+
     template_name: str
     ok: bool
     graph: ReportTemplateGraph
     issues: list[ReportTemplateStructureIssue] = Field(default_factory=list)
 
     def as_ddict(self) -> ReportTemplateStructureValidationResultDataDict:
+        """Return the result as a typed dictionary."""
         return cast(
             ReportTemplateStructureValidationResultDataDict,
             self.model_dump(mode="python"),
@@ -217,166 +242,73 @@ class ReportTemplatePropertyGraphAdapter:
         report_findings: Mapping[str, Any],
     ) -> PropertyGraph:
         graph = PropertyGraph()
-        template_node_id = f"template:{template.name}"
-        self._add_property_node(
-            graph,
-            node_id=template_node_id,
-            kind="template",
-            name=template.name,
-            token_parts=[
-                template.name,
-                template.examination,
-                *template.validators.examination_validators,
-                *template.validators.findings_validators,
-                *template.validators.classification_validators,
-                *template.validators.intervention_validators,
-                *template.validators.unit_validators,
-            ],
-            metadata={"examination": template.examination},
-        )
-
-        prev_section_node_id: str | None = None
-        for index, section_name in enumerate(template.report_sections):
+        section_projections: list[_rust_core.ReportGraphSection | None] = []
+        section_types: dict[int, list[Any]] = {}
+        for position, section_name in enumerate(template.report_sections):
             section = sections.get(section_name)
             if section is None:
+                section_projections.append(None)
                 continue
-
-            section_node_id = f"section:{section_name}"
-            self._add_property_node(
-                graph,
-                node_id=section_node_id,
-                kind="section",
-                name=section_name,
-                token_parts=[
+            section_types[position] = list(getattr(section, "types", []) or [])
+            section_projections.append(
+                (
                     section_name,
-                    *list(getattr(section, "types", []) or []),
                     str(getattr(section, "section_kind", "findings")),
-                    *[
+                    [
                         str(getattr(field, "key", ""))
                         for field in _section_fields(section)
                     ],
-                ],
-                metadata={
-                    "position": index,
-                    "section_kind": str(getattr(section, "section_kind", "findings")),
-                },
-            )
-            self._add_property_edge(
-                graph,
-                source=template_node_id,
-                target=section_node_id,
-                kind="template_to_section",
+                    [
+                        _parse_section_finding_ref(
+                            finding_ref=reference, report_findings=report_findings
+                        )
+                        for reference in (section.findings or [])
+                    ],
+                )
             )
 
-            if prev_section_node_id is not None:
-                self._add_property_edge(
-                    graph,
-                    source=prev_section_node_id,
-                    target=section_node_id,
-                    kind="section_sequence",
-                )
-            prev_section_node_id = section_node_id
-
-            section_kind = str(getattr(section, "section_kind", "findings"))
-            field_refs = _section_fields(section)
-            section_field_weight = 1.0 / max(1.0, float(len(field_refs)))
-            for field in field_refs:
-                field_key = str(getattr(field, "key", ""))
-                if not field_key:
-                    continue
-
-                if section_kind == "patient_data":
-                    field_kind = "patient_field"
-                    edge_kind = "section_to_patient_field"
-                elif section_kind == "history":
-                    field_kind = "history_field"
-                    edge_kind = "section_to_history_field"
-                else:
-                    continue
-
-                field_node_id = f"{field_kind}:{field_key}"
+        validators = template.validators
+        operations = _rust_core.build_report_template_property_graph(
+            template.name,
+            template.examination,
+            [
+                *validators.examination_validators,
+                *validators.findings_validators,
+                *validators.classification_validators,
+                *validators.intervention_validators,
+                *validators.unit_validators,
+            ],
+            section_projections,
+        )
+        for node, edge in operations:
+            if node is not None:
+                node_id, kind, name, token_parts, details = node
+                examination, position, section_kind = details
+                metadata: dict[str, object] | None = None
+                if examination is not None:
+                    metadata = {"examination": examination}
+                if position is not None:
+                    metadata = {"position": position, "section_kind": section_kind}
+                    # Custom tokenizers continue to receive the author's original section types.
+                    token_parts[1:1] = section_types[position]
                 self._add_property_node(
                     graph,
-                    node_id=field_node_id,
-                    kind=field_kind,
-                    name=field_key,
-                    token_parts=[field_key],
+                    node_id=node_id,
+                    kind=kind,
+                    name=name,
+                    token_parts=token_parts,
+                    metadata=metadata,
                 )
-                self._add_property_edge(
-                    graph,
-                    source=section_node_id,
-                    target=field_node_id,
-                    kind=edge_kind,
-                    weight=section_field_weight,
-                )
-
-            finding_refs = list(section.findings or [])
-            section_finding_weight = 1.0 / max(1.0, float(len(finding_refs)))
-            for finding_ref in finding_refs:
-                finding_name, class_names = _parse_section_finding_ref(
-                    finding_ref=finding_ref,
-                    report_findings=report_findings,
-                )
-                if not finding_name:
-                    continue
-
-                finding_node_id = f"finding:{finding_name}"
-                self._add_property_node(
-                    graph,
-                    node_id=finding_node_id,
-                    kind="finding",
-                    name=finding_name,
-                    token_parts=[finding_name],
-                )
-                self._add_property_edge(
-                    graph,
-                    source=section_node_id,
-                    target=finding_node_id,
-                    kind="section_to_finding",
-                    weight=section_finding_weight,
-                )
-
-                classification_weight = 1.0 / max(1.0, float(len(class_names)))
-                for class_name in class_names:
-                    class_node_id = f"classification:{class_name}"
-                    self._add_property_node(
-                        graph,
-                        node_id=class_node_id,
-                        kind="classification",
-                        name=class_name,
-                        token_parts=[class_name],
-                    )
+            elif edge is not None:
+                source, target, kind, weight = edge
+                if weight is None:
                     self._add_property_edge(
-                        graph,
-                        source=finding_node_id,
-                        target=class_node_id,
-                        kind="finding_to_classification",
-                        weight=classification_weight,
+                        graph, source=source, target=target, kind=kind
                     )
-
-        for validator_names in (
-            template.validators.examination_validators,
-            template.validators.findings_validators,
-            template.validators.classification_validators,
-            template.validators.intervention_validators,
-            template.validators.unit_validators,
-        ):
-            for validator_name in validator_names:
-                validator_node_id = f"validator:{validator_name}"
-                self._add_property_node(
-                    graph,
-                    node_id=validator_node_id,
-                    kind="validator",
-                    name=validator_name,
-                    token_parts=[validator_name],
-                )
-                self._add_property_edge(
-                    graph,
-                    source=template_node_id,
-                    target=validator_node_id,
-                    kind="template_to_validator",
-                    weight=0.4,
-                )
+                else:
+                    self._add_property_edge(
+                        graph, source=source, target=target, kind=kind, weight=weight
+                    )
 
         return graph
 
@@ -417,6 +349,18 @@ def build_report_template_graph(
     sections: Mapping[str, ReportTemplateSection] | Mapping[str, Any],
     report_findings: Mapping[str, Any],
 ) -> ReportTemplateGraph:
+    """Build the graph of a report template.
+
+    Args:
+        template: Template to project.
+        sections: Section records by name, used to resolve
+            ``template.report_sections``.
+        report_findings: :class:`ReportFinding` records by name, used to
+            resolve findings that sections reference by name.
+
+    Returns:
+        The template graph with sections in report order.
+    """
     property_graph = ReportTemplatePropertyGraphAdapter().build(
         template,
         sections=sections,
@@ -486,225 +430,88 @@ def build_report_template_graph(
     )
 
 
+def _structure_messages(
+    language: LanguageCode,
+    template: ReportTemplate,
+    *collections: Mapping[str, Any],
+) -> Callable[..., str]:
+    """Bind the shared localized catalogue and concept display names."""
+    from lx_dtypes.models.knowledge_base.validators.RuntimeIssues import (
+        _runtime_display_names,
+        _runtime_message,
+    )
+
+    validate_language(language)
+    named = [
+        item
+        for item in (template, *(i for c in collections for i in c.values()))
+        if isinstance(getattr(item, "name", None), str)
+        and isinstance(getattr(item, "name_de", None), str)
+        and isinstance(getattr(item, "name_en", None), str)
+    ]
+    display_names = _runtime_display_names(language, named)
+
+    def message(key: str, **values: str) -> str:
+        return _runtime_message(key, language, display_names=display_names, **values)
+
+    return message
+
+
 def validate_report_template_structure(
     template: ReportTemplate,
     *,
     sections: Mapping[str, ReportTemplateSection] | Mapping[str, Any],
     report_findings: Mapping[str, Any],
     findings: Mapping[str, Any] | None = None,
+    language: LanguageCode = DEFAULT_LANGUAGE,
 ) -> ReportTemplateStructureValidationResult:
-    issues: list[ReportTemplateStructureIssue] = []
-
-    for section_name in template.report_sections:
-        if section_name not in sections:
-            issues.append(
-                ReportTemplateStructureIssue(
-                    code="missing_section",
-                    level="error",
-                    node_id=f"section:{section_name}",
-                    message=(
-                        f"Template '{template.name}' references unknown section "
-                        f"'{section_name}'."
-                    ),
-                )
-            )
-
-    if len(set(template.report_sections)) != len(template.report_sections):
-        issues.append(
-            ReportTemplateStructureIssue(
-                code="duplicate_section_reference",
-                level="warning",
-                node_id=f"template:{template.name}",
-                message=(
-                    f"Template '{template.name}' references at least one section "
-                    "more than once."
-                ),
-            )
-        )
-
-    if not template.report_sections:
-        issues.append(
-            ReportTemplateStructureIssue(
-                code="empty_template_sections",
-                level="warning",
-                node_id=f"template:{template.name}",
-                message=f"Template '{template.name}' has no report sections.",
-            )
-        )
-
-    if findings is None:
-        findings = {}
-
-    for section_name in template.report_sections:
+    """Validate one template's structure; messages use display names in ``language``."""
+    message = _structure_messages(
+        language, template, sections, report_findings, findings or {}
+    )
+    references: list[_rust_core.ReportSectionReference] = []
+    section_names = template.report_sections
+    declared = [name in sections for name in section_names]
+    for section_name, is_declared in zip(section_names, declared, strict=True):
         section = sections.get(section_name)
         if section is None:
+            references.append((section_name, is_declared, None))
             continue
-
         section_kind = str(getattr(section, "section_kind", "findings"))
-        section_fields = _section_fields(section)
-
-        if section_kind == "findings" and not section.findings:
-            issues.append(
-                ReportTemplateStructureIssue(
-                    code="empty_section_findings",
-                    level="warning",
-                    node_id=f"section:{section_name}",
-                    message=f"Section '{section_name}' has no findings.",
-                )
+        fields = [
+            (str(getattr(field, "key", "")).strip(), getattr(field, "source", None))
+            for field in _section_fields(section)
+        ]
+        section_findings = section.findings
+        finding_names = (
+            [
+                _parse_section_finding_ref(
+                    finding_ref=reference, report_findings=report_findings
+                )[0]
+                for reference in (section_findings or [])
+            ]
+            if section_kind in {"findings", "medications"}
+            else []
+        )
+        references.append(
+            (
+                section_name,
+                is_declared,
+                (section_kind, bool(section_findings), fields, finding_names),
             )
+        )
 
-        if section_kind != "findings" and section.findings:
-            issues.append(
-                ReportTemplateStructureIssue(
-                    code="non_finding_section_has_findings",
-                    level="warning",
-                    node_id=f"section:{section_name}",
-                    message=(
-                        f"Section '{section_name}' is '{section_kind}' but also defines "
-                        "findings."
-                    ),
-                )
-            )
-
-        if section_kind == "findings" and section_fields:
-            issues.append(
-                ReportTemplateStructureIssue(
-                    code="findings_section_has_fields",
-                    level="warning",
-                    node_id=f"section:{section_name}",
-                    message=(
-                        f"Section '{section_name}' is a findings section but also "
-                        "defines metadata fields."
-                    ),
-                )
-            )
-
-        seen_field_keys: set[str] = set()
-        for field in section_fields:
-            field_key = str(getattr(field, "key", "")).strip()
-            if not field_key:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="invalid_section_field",
-                        level="error",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Section '{section_name}' contains a field without a key."
-                        ),
-                    )
-                )
-                continue
-
-            if field_key in seen_field_keys:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="duplicate_section_field",
-                        level="warning",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Section '{section_name}' contains duplicate field key "
-                            f"'{field_key}'."
-                        ),
-                    )
-                )
-            seen_field_keys.add(field_key)
-
-            if field_key in _PATIENT_DATA_FIELD_KEYS:
-                expected_kind = "patient_data"
-            elif field_key in _HISTORY_FIELD_KEYS:
-                expected_kind = "history"
-            else:
-                expected_kind = None
-
-            if expected_kind is None:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="unknown_section_field_key",
-                        level="warning",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Section '{section_name}' uses unknown field key "
-                            f"'{field_key}'."
-                        ),
-                    )
-                )
-            elif section_kind != expected_kind:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="section_field_kind_mismatch",
-                        level="warning",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Field '{field_key}' is intended for '{expected_kind}' "
-                            f"sections but is used in '{section_kind}'."
-                        ),
-                    )
-                )
-
-            field_source = getattr(field, "source", None)
-            if section_kind == "history" and field_source in {
-                "patient",
-                "patient_examination",
-            }:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="section_field_source_mismatch",
-                        level="warning",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Field '{field_key}' in history section '{section_name}' "
-                            f"uses source '{field_source}'."
-                        ),
-                    )
-                )
-            if section_kind == "patient_data" and field_source == "history":
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="section_field_source_mismatch",
-                        level="warning",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Field '{field_key}' in patient_data section "
-                            f"'{section_name}' uses source 'history'."
-                        ),
-                    )
-                )
-
-        if section_kind != "findings":
-            continue
-
-        for finding_ref in section.findings or []:
-            finding_name, _ = _parse_section_finding_ref(
-                finding_ref=finding_ref,
-                report_findings=report_findings,
-            )
-            if not finding_name:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="invalid_finding_reference",
-                        level="error",
-                        node_id=f"section:{section_name}",
-                        message=(
-                            f"Section '{section_name}' contains an invalid finding "
-                            "reference."
-                        ),
-                    )
-                )
-                continue
-
-            if finding_name not in findings:
-                issues.append(
-                    ReportTemplateStructureIssue(
-                        code="unknown_finding_reference",
-                        level="warning",
-                        node_id=f"finding:{finding_name}",
-                        message=(
-                            f"Finding '{finding_name}' is used by template "
-                            f"'{template.name}' but is not present in the knowledge base."
-                        ),
-                    )
-                )
-
+    issues = [
+        ReportTemplateStructureIssue(
+            code=code,
+            level=level,
+            node_id=node_id,
+            message=message(message_key, **arguments),
+        )
+        for code, level, node_id, message_key, arguments in _rust_core.validate_report_template_structure(
+            template.name, references, {} if findings is None else findings
+        )
+    ]
     graph = build_report_template_graph(
         template,
         sections=sections,
@@ -721,7 +528,18 @@ def validate_report_template_structure(
 
 def validate_report_template_knowledge_base(
     kb: Any,
+    *,
+    language: LanguageCode = DEFAULT_LANGUAGE,
 ) -> dict[str, ReportTemplateStructureValidationResult]:
+    """Validate the structure of every report template in a knowledge base.
+
+    Args:
+        kb: Loaded knowledge base.
+        language: Language for issue messages.
+
+    Returns:
+        Structural validation results keyed by template name.
+    """
     templates = cast(Mapping[str, ReportTemplate], getattr(kb, "report_template", {}))
     sections = cast(Mapping[str, Any], getattr(kb, "report_template_section", {}))
     report_findings = cast(Mapping[str, Any], getattr(kb, "report_finding", {}))
@@ -733,6 +551,7 @@ def validate_report_template_knowledge_base(
             sections=sections,
             report_findings=report_findings,
             findings=findings,
+            language=language,
         )
         for template_name, template in templates.items()
     }

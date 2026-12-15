@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-import os
 import re
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from lx_dtypes.knowledge_bases import (
     BUILTIN_KNOWLEDGE_BASE_PROVIDER,
@@ -18,11 +21,14 @@ from lx_dtypes.knowledge_bases import (
     get_packaged_knowledge_base,
     list_packaged_knowledge_bases,
 )
+from lx_dtypes.models.interface.data_roots import PACKAGE_CATEGORIES
+from lx_dtypes.models.interface.registry_location import explicit_registry_path
 from lx_dtypes.models.interface.remote_data_roots import (
     _atomic_write_file,
     is_remote_data_root,
     resolve_remote_data_root,
 )
+from lx_dtypes.models.model import DtypesModel, FrozenContractModel, StrictContractModel
 
 DEFAULT_PACKAGED_KNOWLEDGE_BASE = "star_upper_gi"
 PACKAGED_KNOWLEDGE_BASE_MODULES = tuple(
@@ -34,29 +40,23 @@ PACKAGED_KNOWLEDGE_BASE_MODULES = tuple(
 logger = logging.getLogger(__name__)
 
 
-class RegistryActiveIdentity(BaseModel):
+class RegistryActiveIdentity(DtypesModel):
     """Exact active knowledge-base identity."""
-
-    model_config = ConfigDict(extra="forbid")
 
     module_name: str = Field(min_length=1)
     version: str = Field(min_length=1)
 
 
-class ProviderSource(BaseModel):
+class ProviderSource(DtypesModel):
     """Stable package-provider registry source."""
-
-    model_config = ConfigDict(extra="forbid")
 
     kind: Literal["provider"] = "provider"
     provider: str = Field(min_length=1)
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class FilesystemSource(BaseModel):
+class FilesystemSource(DtypesModel):
     """Explicit deployment-owned filesystem registry source."""
-
-    model_config = ConfigDict(extra="forbid")
 
     kind: Literal["filesystem"] = "filesystem"
     input_dirs: list[str] = Field(min_length=1)
@@ -68,7 +68,7 @@ KnowledgeBaseSource = Annotated[
 ]
 
 
-class RegistryEntry(BaseModel):
+class RegistryEntry(DtypesModel):
     """Validated source entry for one module version."""
 
     model_config = ConfigDict(extra="allow")
@@ -85,7 +85,7 @@ class RegistryEntry(BaseModel):
         return self
 
 
-class RegistryPayload(BaseModel):
+class RegistryPayload(DtypesModel):
     """Persisted registry schema used by bootstrap provisioning."""
 
     model_config = ConfigDict(extra="allow")
@@ -103,7 +103,7 @@ class RegistryPayload(BaseModel):
         return self
 
 
-class KnowledgeBaseBootstrapResult(BaseModel):
+class KnowledgeBaseBootstrapResult(DtypesModel):
     """Successful strict bootstrap result."""
 
     model_config = ConfigDict(frozen=True)
@@ -111,19 +111,142 @@ class KnowledgeBaseBootstrapResult(BaseModel):
     registry: Path
     module_name: str
     version: str
+    validated: tuple[str, ...] = ()
+    reused: tuple[str, ...] = ()
+
+
+VALIDATION_RECEIPTS_NAME = "validation-receipts.json"
+
+
+class ValidationReceipt(FrozenContractModel):
+    """Proof that one identity validated with these exact inputs and validator."""
+
+    inputs_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    validator: str = Field(min_length=1)
+    validated_at: datetime = Field(strict=False)
+
+
+class ValidationReceipts(StrictContractModel):
+    """Persisted next to the registry so unchanged identities skip re-validation."""
+
+    schema_version: Literal["1"] = "1"
+    receipts: dict[str, ValidationReceipt] = Field(default_factory=dict)
+
+
+def validation_receipts_path(registry: Path) -> Path:
+    return registry.parent / VALIDATION_RECEIPTS_NAME
+
+
+def _validator_identity() -> str:
+    try:
+        return f"lx-dtypes {package_version('lx-dtypes')}"
+    except PackageNotFoundError as exc:
+        raise RuntimeError(
+            "lx-dtypes distribution metadata is required for validation receipts"
+        ) from exc
+
+
+def _read_receipts(path: Path) -> ValidationReceipts:
+    if not path.exists():
+        return ValidationReceipts()
+    try:
+        return ValidationReceipts.model_validate_json(path.read_bytes())
+    except (OSError, ValidationError):
+        # Receipts only ever skip work; an unreadable file means validate everything.
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "lx_dtypes.knowledge_base_bootstrap.receipts_ignored",
+                    "receipts": str(path),
+                },
+                sort_keys=True,
+            )
+        )
+        return ValidationReceipts()
+
+
+def _write_receipts(path: Path, receipts: ValidationReceipts) -> None:
+    encoded = (receipts.model_dump_json(indent=2) + "\n").encode("utf-8")
+    _atomic_write_file(
+        destination=path,
+        content=[encoded],
+        required_bytes=len(encoded),
+        file_mode=0o600,
+    )
+
+
+def _directory_digest(root: Path, cache: dict[Path, str]) -> str:
+    resolved = root.resolve()
+    if resolved in cache:
+        return cache[resolved]
+    digest = hashlib.sha256()
+    if resolved.is_file():
+        files = [resolved]
+    else:
+        files = sorted(
+            path
+            for path in resolved.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        )
+    for path in files:
+        relative = path.relative_to(resolved).as_posix() if path != resolved else ""
+        digest.update(relative.encode("utf-8") + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    cache[resolved] = digest.hexdigest()
+    return cache[resolved]
+
+
+def _inputs_digest(
+    registry: Path,
+    module_name: str,
+    version: str,
+    validator: str,
+    cache: dict[Path, str],
+) -> str | None:
+    """Digest of everything validation reads; None when inputs cannot be hashed locally."""
+    from lx_dtypes.models.interface.KnowledgeBaseResolver import (
+        resolve_registry_entry_inputs,
+    )
+
+    entry = read_registry(registry).modules[module_name][version]
+    entry_payload = entry.model_dump(mode="json", exclude_none=True)
+    inputs = resolve_registry_entry_inputs(module_name, version, entry_payload)
+    if any(is_remote_data_root(value) for value in inputs):
+        return None
+    digest = hashlib.sha256()
+    for part in (
+        ValidationReceipts().schema_version,
+        validator,
+        module_name,
+        version,
+        json.dumps(entry_payload, sort_keys=True),
+    ):
+        digest.update(part.encode("utf-8") + b"\0")
+    for value in inputs:
+        path = Path(value)
+        if not path.exists():
+            # Validation reports the missing input; never skip it.
+            return None
+        digest.update(_directory_digest(path, cache).encode("ascii") + b"\0")
+    return f"sha256:{digest.hexdigest()}"
 
 
 def configured_registry_path(value: Path | None = None) -> Path:
-    """Resolve an explicit path or the governed registry environment value."""
+    """Resolve ``--registry`` or the shared explicit registry configuration.
 
-    configured = (
-        str(value)
-        if value is not None
-        else os.environ.get("LX_DTYPES_KB_REGISTRY", "").strip()
-    )
-    if not configured:
-        raise ValueError("--registry or LX_DTYPES_KB_REGISTRY is required")
-    return Path(configured).expanduser().resolve()
+    Without ``value`` this uses the same rule as the runtime resolver and the
+    terminology service (:func:`~lx_dtypes.models.interface.registry_location.explicit_registry_path`).
+    Operator commands never fall back to the per-user default registry.
+    """
+
+    if value is not None:
+        return Path(value).expanduser().resolve()
+    configured = explicit_registry_path()
+    if configured is None:
+        raise ValueError(
+            "--registry, LX_DTYPES_KB_REGISTRY or a Django TERMINOLOGY_ROOT is required"
+        )
+    return configured
 
 
 def read_registry(registry: Path) -> RegistryPayload:
@@ -230,10 +353,7 @@ def _is_hydrated_entry(
         # today's wheel digest. Full identity/content validation follows below.
         expected_root = (tree / original.resource_root).parent
         expected_roots = {str(expected_root)}
-        if expected_root in {
-            tree / "data" / "terminology",
-            tree / "data" / "report_templates",
-        }:
+        if expected_root in {tree / "data" / name for name in PACKAGE_CATEGORIES}:
             expected_roots.add(str(tree / "data"))
         return (
             metadata.get("hydrated_from_sha256") == original.content_sha256
@@ -339,13 +459,18 @@ def bootstrap_packaged_knowledge_bases(
     registry: Path,
     *,
     default_module: str = DEFAULT_PACKAGED_KNOWLEDGE_BASE,
+    verify: bool = False,
 ) -> KnowledgeBaseBootstrapResult:
-    """Provision and fully validate every packaged knowledge base.
+    """Provision and validate every packaged knowledge base.
 
     Existing custom active identities are preserved. Missing active state uses
     ``default_module``. Recognized provider and installed-wheel entries may be
     repaired. Hydrated editable copies are preserved and validated, while
     collisions with unrelated deployment-owned sources fail closed.
+
+    An identity whose registry entry, input files and lx-dtypes version match
+    a persisted validation receipt is not loaded again, so repeated boots do
+    not re-run full validation. ``verify`` validates every identity regardless.
     """
 
     registry = registry.expanduser().resolve()
@@ -368,20 +493,67 @@ def bootstrap_packaged_knowledge_bases(
     if changed:
         _write_registry(registry, payload)
 
+    receipts_path = validation_receipts_path(registry)
+    receipts = _read_receipts(receipts_path)
+    validator = _validator_identity()
+    digests: dict[Path, str] = {}
+    validated: list[str] = []
+    reused: list[str] = []
+
+    def validate(module_name: str, version: str) -> None:
+        key = f"{module_name}@{version}"
+        digest = _inputs_digest(registry, module_name, version, validator, digests)
+        receipt = receipts.receipts.get(key)
+        if (
+            not verify
+            and digest is not None
+            and receipt is not None
+            and receipt.inputs_digest == digest
+            and receipt.validator == validator
+        ):
+            reused.append(key)
+            return
+        if receipts.receipts.pop(key, None) is not None:
+            # Invalidate durably first: a failed (re)validation must not be skipped next boot.
+            _write_receipts(receipts_path, receipts)
+        _validate_identity(registry, module_name, version)
+        validated.append(key)
+        if digest is not None:
+            receipts.receipts[key] = ValidationReceipt(
+                inputs_digest=digest,
+                validator=validator,
+                validated_at=datetime.now(UTC),
+            )
+            # Persist each success so a later failure does not repeat finished work.
+            _write_receipts(receipts_path, receipts)
+
     packaged_identities: set[tuple[str, str]] = set()
     for descriptor in list_packaged_knowledge_bases():
         identity = descriptor.module_name, descriptor.version
-        _validate_identity(registry, *identity)
+        validate(*identity)
         packaged_identities.add(identity)
 
     module_name, version = read_active_identity(registry)
     if (module_name, version) not in packaged_identities:
-        _validate_identity(registry, module_name, version)
+        validate(module_name, version)
 
+    logger.info(
+        json.dumps(
+            {
+                "event": "lx_dtypes.knowledge_base_bootstrap.validation",
+                "validated": validated,
+                "reused": reused,
+                "verify": verify,
+            },
+            sort_keys=True,
+        )
+    )
     return KnowledgeBaseBootstrapResult(
         registry=registry,
         module_name=module_name,
         version=version,
+        validated=tuple(validated),
+        reused=tuple(reused),
     )
 
 
@@ -392,6 +564,8 @@ __all__ = [
     "RegistryActiveIdentity",
     "RegistryEntry",
     "RegistryPayload",
+    "ValidationReceipt",
+    "ValidationReceipts",
     "bootstrap_packaged_knowledge_bases",
     "configured_registry_path",
     "read_active_identity",

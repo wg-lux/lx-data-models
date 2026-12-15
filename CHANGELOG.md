@@ -5,9 +5,343 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - Unreleased
+
+### Upgrade notes
+
+- Python callers of `export_report_template` can distinguish a missing template
+  (`KeyError`) from an unpublished or unready one (`ReportTemplateStatusError`,
+  a `ValueError` subclass). The public report endpoints still return HTTP 404
+  when a published template is unavailable.
+
+### Fixed
+
+- Limit the `dev` extra to `pytest-django` before 4.13 so the settings fixture
+  used by the Django and package tests remains importable.
+- Limit `pandera` to versions before 0.31. Newer versions reject valid
+  DataFrame exports, so a fresh install of 0.9.1 could fail on export.
+- Limit `bibtexparser` to 1.x, which `scripts/bib_to_yaml.py` needs.
+
+## [0.9.1] - 2026-12-15
+
+### Upgrade notes
+
+- Host catalogues moved from `data/terminology/` to `data/reference_data/`.
+  Retained bundles moved from `data/terminology/versions/` or `data/versions/` to `data/release_archive/`.
+  Study setup documents moved from `data/study_metadata/` to `data/studies/`.
+- `endoreg_reference@3.0.0` loads the same 285 application rows from
+  `endoreg_host`, `endoreg_annotations` and `endoreg_clinical_reference`, each
+  at 1.0.0. Green Endoscopy 1.1.0 requests only host rows and units.
+  The original reference 2.0.0 and Green Endoscopy 1.0.0 bundles remain available.
+- `coloreg_terminology@0.3.1` loads independently of host labels. The
+  `coloreg@0.3.2` report now requests `endoreg_annotations` directly for its
+  annotation rules. Both previous releases remain available by exact version.
+- Packaged host data files moved into folders. Code that reads them by path
+  must update; code using the loaders needs no change. The loaders return the
+  same results as before:
+  - `data/study_vocabulary.yml` is split into four domain files under
+    `data/vocabularies/form_choices/`, which `load_study_vocabulary` merges in the
+    order of `STUDY_VOCABULARY_FRAGMENTS`. Gender aliases now live in
+    `patient_documents.yml` alongside the choices they identify.
+  - `data/table_import_vocabulary.yml` is now
+    `data/vocabularies/table_import_vocabulary.yml`.
+  - `data/reference_migrations.yml` is now
+    `data/migrations/reference_migrations.yml`.
+
+## [0.9.0]
+
+### Upgrade notes
+
+- The minimum supported Pydantic version is now 2.12.
+- Registry lookup has changed for hosts that set `TERMINOLOGY_ROOT`. In a
+  Django process with that setting, `load_knowledge_base` and
+  `lx-dtypes-kb-registry` now ignore the `LX_DTYPES_KB_REGISTRY` environment
+  variable, as `TerminologyService` already did. A relative
+  `LX_DTYPES_KB_REGISTRY` value now raises `ImproperlyConfigured`. See
+  *Changed* below.
+- Some validation is stricter; see *Changed* below. Data that previously
+  passed can now be rejected: study exchange bundles whose cohorts name
+  concepts their pinned packages do not define, and report coverage with
+  duplicate `concept_id`s.
+
+### Added
+
+- Study authors can tag findings with `StudySetupDefinition.finding_tags`.
+  Terminology findings carry reusable `tags`, which the core-concept snapshot
+  exports. On hosts that support tag assignments, the findings catalog returns
+  `tag_assignments` with each tag's name and source.
+- `lx-dtypes-package export --bundle-shipped` builds a self-contained
+  installation ZIP. It includes the resolved shipped dependencies. `--shipped`
+  still only validates against them.
+- The examination ledger and the persistence contract accept an optional
+  `PExamination.process_evidence` for versioned, specialty-independent process
+  evidence (`lx_dtypes.models.contracts.process_evidence`).
+  `evaluate_process_rule` checks one process rule against that evidence.
+- `lx_dtypes.models.contracts.report_rules` is the new shared home of the
+  report-rule condition types. `ReportTemplateBuilderValidatorCondition`,
+  `FindingsValidatorComparatorLiteral` and `ValidationScalar` moved there, and
+  their previous import paths keep working.
+- Examination records and report submissions support standalone
+  `patient_interventions`.
+- `GET /examinations/{examination_id}/interventions/` lists the interventions
+  of an examination's pinned terminology. Each one carries its treatment,
+  causal and indication links. The route uses the same identity selection and
+  paging as the findings catalog and returns no patient observations.
+- Report drafts can record the AI model that produced editable report text
+  (`report_ai_model`).
+- Finding text extraction supports classification text rules. New
+  finding-recommendation contracts record source spans with exact character
+  offsets.
+- `ReportConceptCoverage` suggests a documentation step for each concept
+  (`review_action`). `review_items()` lists the open items for the current
+  draft.
+- ColoReg 0.3.1 adds versioned snare label mappings for resection review.
+  The v2 annotation mapping contract (`coloreg_annotation_mapping_v2`, with
+  `labelset_version`) can suggest segment labels from an explicit
+  classification or intervention. ColoReg 0.3.0 is retained unchanged, and
+  existing study pins are unaffected.
+- `lx_dtypes.models.interface.registry_location` holds the single rule for
+  locating the knowledge-base registry.
+
+### Changed
+
+- `load_knowledge_base`, `TerminologyService` and `lx-dtypes-kb-registry` now
+  find the registry with one shared rule. The order is: the Django
+  `LX_DTYPES_KB_REGISTRY` setting, then Django `TERMINOLOGY_ROOT`, then the
+  `LX_DTYPES_KB_REGISTRY` environment variable.
+  - A versioned `load_knowledge_base` call now reads the registry configured
+    through `TERMINOLOGY_ROOT`.
+  - With no configuration, it reads the per-user default registry once
+    `hydrate_shipped_terminology()` has provisioned it. Previously both cases
+    raised `KnowledgeBaseRegistryError`.
+  - Unversioned loads still use shipped data unless a registry is explicitly
+    configured.
+- Package lint and study exchange share one check for terminology references
+  in study metadata. Current and historical cohort definitions in an exchange
+  bundle each resolve against their exact pinned package snapshots. A cohort
+  that names a concept those packages do not define is rejected.
+- `ReportConceptCoverage` rejects duplicate `concept_id`s.
+
+### Documentation
+
+- The study metadata guide now opens with a map of the study documents and how
+  they relate to terminology. The docs index links to it.
+- The advisory validation guide shows the real result of its example and how
+  to resolve it.
+- New guidance covers listing a release's concepts, setup and analysis digests,
+  and registry location.
+
+## [0.8.2]
+
+### Removed
+
+- Removed the Python clinical transition tables and their deletion-point map
+  from `lx_dtypes.models.contracts.media_workflow`. Consumers of the tables
+  can inspect the native reducer's edges through
+  `endoreg_db.services.clinical_lifecycle.transition_tables()`.
+- Removed the unused `lx_dtypes.django.api.stubs` module,
+  `lx_dtypes.utils.testing.create_random_noise_video`, and
+  `lx_dtypes.models.contracts.ffmpeg_metadata.ensure_sequence_of_probe_payloads`.
+  Code that needs a mutable copy of a probe stream sequence can call `list()`.
+- Recovery contracts
+
+## [0.8.1]
+
+### Added
+
+- Release builds for Linux ARM64 and for Intel and Apple Silicon macOS.
+
+## [0.8.0] - Unreleased
+
+### Changed
+
+- Ship the Rust core inside the normal lx-dtypes distribution. It handles
+  report-template validation against runtime ledgers, knowledge-base loading
+  and integrity, YAML composition, and selected domain operations behind the
+  existing Python APIs. This release provides a CPython 3.12 Linux x86-64
+  wheel. The source build requires a POSIX system and a Rust toolchain.
+
+### Added
+
+- Synthetic terminology, report-template and study-setup YAML that demonstrates
+  filtering repeated findings by a numeric measurement and summarizing a coded
+  outcome. See the [authoring guide](docs/guides/report-template-authoring.md#verify-the-handoff-to-lx-annotate-and-study-analysis).
+
+### Fixed
+
+- Template-generated required classifications now check each reported finding
+  occurrence and identify incomplete occurrences in validation results.
+- Host ledger snapshots retain numeric descriptor observations from report
+  submissions, including edits and clears.
+- Study analysis validation rejects descriptor comparisons whose operands
+  cannot match the recorded value type.
+
+## [0.7.6]
+
+### Added
+
+- Shared reference-data migration rules and typed import history for EndoReg
+  catalogue and terminology projection. Reviewed corrections are pinned to the
+  target package version.
+
+## [0.7.5] - 2026-11-26
+
+- Published the 0.7.5 source and wheel distributions.
+
+## [0.7.4]
+
+### Added
+- `scripts/kb_catalog.py` for terminology maintainers: `status` diagnoses every
+  catalog release with a fix for each problem, `new-version` retains the
+  published bytes and dependencies of a default release and starts a new
+  version, and `refresh-digest` updates unreleased digests only.
+- Retained release bundles, including their snapshotted dependency modules, are
+  pinned in `tests/fixtures/lx_dtypes/retained_release_bundles.json`; tests
+  resolve every shipped release through the provider registry and refuse
+  tampered installs.
+- [Terminology releases](docs/guides/terminology-releases.md) guide with the
+  release workflow and an integrity error reference.
+
+### Changed
+- Integrity errors for packaged knowledge bases, registry digests, identity
+  conflicts, missing versions and unresolved template validators now explain
+  how to fix them, for both host operators and terminology maintainers. Message
+  prefixes are unchanged. New public helpers:
+  `lx_dtypes.knowledge_bases.published_release_remediation` and
+  `registered_digest_remediation`.
+- Current deployment templates select `endoreg_reference@2.0.0`, whose clinical
+  definitions are owned by terminology dependencies. Schema migration preserves
+  existing package version pins.
+- Application-data packages may depend on terminology without owning its
+  clinical concepts. Information-source identities formerly embedded in the
+  reference catalogue are provided by `endoreg_information_sources@1.0.0`.
+
+### Fixed
+- Reference vocabulary checks resolve the current catalogue through the package
+  loader, and source provenance includes the extracted information-source package.
+
+## [0.7.2]
+
+### Added
+- `lx-dtypes-release prepare X.Y.Z` sets the version in `pyproject.toml`,
+  `CITATION.cff` (with its release date), the `CHANGELOG.md` heading and
+  `uv.lock`. `lx-dtypes-release check-version` reports files that disagree.
+- Localized `display_names` mappings in runtime validator results, preserving
+  stable machine identifiers for consumers.
+- FHIR terminology export and import cover examination indications as the
+  `lx-indication-cs` CodeSystem and `lx-indication-vs` ValueSet, so host FHIR
+  exports can code `Procedure.reasonCode` against a published CodeSystem.
+  Terminology Bundles therefore contain two more resources.
+
+### Changed
+- Report-template structure and readiness messages use the requested language
+  and localized concept names, including German rule-evaluation output.
+- Source distributions include only the library and release metadata. CI and
+  publishing run the release helper's artifact verification before publication.
+- Consolidated study metadata and ColoReg resection guidance into Markdown,
+  with a standalone YAML example for study label presentation.
+- Package kinds stay separate: a package's own records must belong to its kind
+  (`PACKAGE_KIND_OWN_MODELS`), and `application_data` reference catalogs may not
+  carry terminology concepts (`TERMINOLOGY_REFERENCE_MODELS`). Breaches are the
+  lint error `package_kind_content_violation`, without exceptions, which new
+  imports and registered reads reject; packages without a declared kind are
+  checked against the kind their records imply.
+- The training preset example ships its employee list as a separate
+  `training_staff` application-data package referenced through `depends_on`,
+  instead of selecting it as a data file of the study preset.
+
+### Fixed
+- `CITATION.cff` cited version 0.2.20 instead of the current release.
+- Examination and indication catalog routes (`examinations/`,
+  `examinations/{id}/`, `examinations/{id}/indications/`) no longer fail with
+  HTTP 500 when the host stores `NULL` localized names; such names now fall back
+  to the semantic name like empty ones.
+- Ledger payloads built from the host (`build_p_examination_payload_from_host_ledger`)
+  now include the patient examination's indications and their chosen
+  classification options as `patient_indications`. Before, saved indications were
+  missing from the record, so required indication concepts such as
+  `koloskopie.indikation` always validated as missing. Hosts without an
+  `indications` relation contribute no indications; a row without an
+  indication name is rejected. A chosen option is attributed to the one
+  classification it shares with its indication (hosts such as endoreg-db link
+  choices many-to-many); a choice that resolves to none or several
+  classifications is rejected.
+- FHIR terminology export failed with "duplicate concept codes" for every
+  package depending on `lx_units`, because `lx_units` defined both
+  `liters-per-minute` and `liters_per_minute`. The duplicate is removed and the
+  `supplemental_oxygen_flow_rate_value` descriptor uses `liters-per-minute`.
+  `lx_units` and `lx_descriptors` keep version 0.1.0 with new content digests
+  in `catalog.json`. Registries that already installed the previous 0.1.0
+  content keep it and must have those entries replaced by an operator; retained
+  releases `coloreg` 0.1.0/0.2.0 and `dgvs_reporting` 0.1.0 embed the old
+  definitions and still cannot be exported as FHIR terminology.
+
+## [0.7.1]
+
+### Added
+- Package kinds, deterministic `lx-package.json` manifests, shared legacy-kind
+  inference, and verified package-channel installation.
+- Package-kind provenance in terminology listings and dependency-kind validation.
+- A "Public API" reference page and docstrings for every name exported from
+  `lx_dtypes`, `lx_dtypes.evaluation`, and `lx_dtypes.packages`.
+- An HTTP API reference generated from the OpenAPI schema, and the schema
+  itself as `openapi.json` in the built documentation. Every operation now has
+  an OpenAPI description stating its authentication and error responses.
+
+### Changed
+- Deployment setup schema 2.0 separates reference, terminology, report-template,
+  and study package roles. Schema 1.0 remains readable for explicit migration;
+  consumers must migrate setup documents and regenerate their deployment locks.
+- Report-template validation resolves named validators within the dependency
+  closure and rejects ambiguous duplicate definitions.
+
+## [0.6.7] - Unreleased
+
+### Added
+- Shared `report_medications` and `report_electrosurgery` report sections. Templates
+  list them in `report_sections` and declare the package in `depends_on`.
+- Electrosurgery terminology: status and repeatable application findings with mode,
+  power setting (W), activation duration (s), delivered energy (J) and curve
+  comparison. Adds the `watt` and `joule` units.
+- `dgvs_reporting@0.2.0`: the colonoscopy template includes the medication and
+  electrosurgery sections and their completeness validators.
+- `ElectrosurgicalMeasurementSeries`, PTS-based frame alignment
+  (`align_electrosurgical_measurements`), the `ElectricalCurveProfile` KB record,
+  `PElectricalApplication`/`PElectricalCurveComparison` ledger records and their
+  multivariate regression comparison.
+- `read_electrosurgical_activation_csv` for per-activation generator CSV exports;
+  the source timezone must be named explicitly.
+- Validation code `terminology.electrical_curve_profile_unknown`.
+
+### Changed
+- Classification validator hints may include `descriptor_free_choice_names`. A
+  selected choice without descriptors (for example a bolus) now satisfies a
+  required classification; descriptor-backed choices still need their value.
+- Identity mismatches for time offsets and electrical observations raise
+  `SemanticValidationError("terminology.identity_mismatch")` with one message.
+- `LedgerRecordList.p_indications` is typed `SerializedPIndicationDataDict`.
+- `KB_MODEL_NAMES_ORDERED`/`L_MODEL_NAMES_ORDERED` are derived from their `Literal`;
+  record-list exports are generated from the registries. Output is unchanged.
+- Removed the unused `LedgerBaseModel.serialized_model_cls`/`serialized_ddict_cls`
+  class attributes. Ledger models with nested records override
+  `serialized_model_class()`/`serialized_ddict_class`, the single mechanism.
+
+### Fixed
+- Exporting a ledger whose indications carry classifications no longer fails.
+- `LedgerDataDict` declares the `examiners` collection the `Ledger` model has.
+
+### Retained
+- The published `dgvs_reporting@0.1.0` and its dependency closure are kept unchanged
+  under `data/release_archive/dgvs_reporting/0.1.0/` for pinned examinations.
+
 ## [0.5.4.dev1] - Unreleased
 
 ### Added
+- Shared model policies in `lx_dtypes.models.model` and canonical strict/advisory
+  Python and JSON entry points in `lx_dtypes.evaluation`. Legacy validation,
+  numeric classification and electrical-alignment imports remain available.
+- A checked YAML inventory of model policy exceptions and structural outliers,
+  enforced by pytest and the pre-commit quality gate.
 - `PatientMedication` carries BMP-aligned fields: an optional PZN, up to three
   ordered active substances with strengths, a structured dosing schedule
   (day-segment quantities, an optional once-weekly weekday, or free text), a
@@ -45,12 +379,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   database) without writes. Binary columns require `binary="base64"`; querysets
   that repeat a record through a join fail until `.distinct()` is applied.
 
+- `lx_dtypes.models.contracts.text_embedding` defines versioned embedding spaces,
+  finite nonzero vectors with same-space cosine similarity, and
+  `ReportConceptSpan`, an annotation request that references a report span by
+  source hash and offsets and cannot carry free text or vectors.
+
 ### Fixed
 - `PatientVideoFile.serialized_model` no longer fails for every video: the
   serialized form now declares its anonymization state, segment UUID references
   and sensitive-metadata UUID reference. Sensitive metadata is never inlined.
 
 ### Changed
+- Package-owned object models now reject unknown fields unless they explicitly
+  declare an extension/projection policy. The previously implicit cases are
+  enumerated in `docs/model-boundaries.yml`; clients must remove unsupported
+  fields. Explicit coercion, mutability and wire serialization remain unchanged.
+- Pydantic KB, ledger and combined registries no longer load Django adapters.
+  `VideoFileDjango` is available through the Django registry rather than the
+  Pydantic lookup. Production-local test harnesses moved into the repository test
+  tree, with framework doubles isolated in their required subprocess.
 - Report anonymization v2 requires typed extraction evidence and owner-bound
   staging receipts. Provider failure is distinct from valid empty extraction;
   deterministic fallback preserves its actual backend and bounded failure code.

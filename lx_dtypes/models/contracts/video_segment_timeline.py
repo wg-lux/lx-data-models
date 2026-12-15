@@ -11,7 +11,10 @@ from __future__ import annotations
 
 from typing import Literal, NotRequired, Self, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
+
+from lx_dtypes import _rust_core
+from lx_dtypes.models.model import FrozenContractModel
 
 RecordingMappingStatus = Literal["verified", "unresolved"]
 
@@ -43,10 +46,8 @@ class VideoSegmentTimelineCoordinatesData(TypedDict):
     recording: NotRequired[VideoSegmentRecordingCoordinatesData | None]
 
 
-class VideoSegmentGenerationCoordinates(BaseModel):
+class VideoSegmentGenerationCoordinates(FrozenContractModel):
     """First and last included frame on the published processed generation."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     time_base_num: int = Field(gt=0)
@@ -58,21 +59,18 @@ class VideoSegmentGenerationCoordinates(BaseModel):
 
     @model_validator(mode="after")
     def validate_order(self) -> Self:
-        if self.last_frame_number < self.first_frame_number:
-            raise ValueError("Segment last frame must not precede its first frame")
-        if (self.last_frame_number == self.first_frame_number) != (
-            self.last_presentation_timestamp == self.first_presentation_timestamp
-        ) or self.last_presentation_timestamp < self.first_presentation_timestamp:
-            raise ValueError(
-                "Generation timestamps must strictly increase with frame number"
-            )
+        _rust_core.validate_segment_timeline_order(
+            False,
+            self.first_frame_number,
+            self.last_frame_number,
+            self.first_presentation_timestamp,
+            self.last_presentation_timestamp,
+        )
         return self
 
 
-class VideoSegmentRecordingCoordinates(BaseModel):
+class VideoSegmentRecordingCoordinates(FrozenContractModel):
     """Original-recording frames that produced the first and last included frame."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     recording_content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     time_base_num: int = Field(gt=0)
@@ -85,21 +83,18 @@ class VideoSegmentRecordingCoordinates(BaseModel):
     @model_validator(mode="after")
     def validate_order(self) -> Self:
         # Repetition can map several output frames to one recording frame.
-        if self.last_frame_index < self.first_frame_index:
-            raise ValueError("Recording frame order must not reverse within a segment")
-        if (self.last_frame_index == self.first_frame_index) != (
-            self.last_presentation_timestamp == self.first_presentation_timestamp
-        ) or self.last_presentation_timestamp < self.first_presentation_timestamp:
-            raise ValueError(
-                "Recording timestamps must strictly increase with frame index"
-            )
+        _rust_core.validate_segment_timeline_order(
+            True,
+            self.first_frame_index,
+            self.last_frame_index,
+            self.first_presentation_timestamp,
+            self.last_presentation_timestamp,
+        )
         return self
 
 
-class VideoSegmentTimelineCoordinates(BaseModel):
+class VideoSegmentTimelineCoordinates(FrozenContractModel):
     """Segment boundaries bound to exact generation and recording identities."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     schema_version: Literal["1"] = "1"
     generation: VideoSegmentGenerationCoordinates
@@ -108,11 +103,9 @@ class VideoSegmentTimelineCoordinates(BaseModel):
 
     @model_validator(mode="after")
     def validate_recording_mapping(self) -> Self:
-        verified = self.recording_mapping_status == "verified"
-        if verified != (self.recording is not None):
-            raise ValueError(
-                "Recording coordinates are required exactly for verified ancestry"
-            )
+        _rust_core.validate_segment_recording_mapping(
+            self.recording_mapping_status == "verified", self.recording is not None
+        )
         return self
 
 

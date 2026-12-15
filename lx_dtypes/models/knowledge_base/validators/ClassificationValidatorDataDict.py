@@ -51,10 +51,13 @@ class ClassificationValidatorHintDataDict(TypedDict):
     data_type_hint: ClassificationValidatorHintDataTypeLiteral
     choice_names: NotRequired[list[str]]
     descriptor_types: NotRequired[list[str]]
+    descriptor_free_choice_names: NotRequired[list[str]]
     allows_multiple: NotRequired[bool]
 
 
 class ClassificationValidatorDataDict(KnowledgebaseBaseModelDataDict):
+    """Serialized :class:`ClassificationValidator` knowledge-base record."""
+
     query: ClassificationValidatorQueryDataDict
     finding: str
     classification: str

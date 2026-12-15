@@ -8,50 +8,149 @@ and must not be treated as clinical defaults.
 
 For publishing and deployment, see [Knowledge-Base Authoring](knowledge-base-authoring.md).
 For application boundaries, see [Package Boundary Guide](package_boundary.md).
-Implementation/readiness evidence belongs to endoreg-db's
-`feature-tracking/DataLoading.yml` and `feature-tracking/DtypesStudyDefinitions.yml`,
-not this document.
 
 ## Start here: your first study package
+
+A study preset describes how a host sets up a study. Patient observations
+are entered in the host application's ledger.
+
+1. With `lx-dtypes` installed, create a starter in a new folder:
+
+   ```sh
+   lx-dtypes-package init my_study --kind study
+   ```
+
+2. Open `my_study/data/records.yml` in a text editor. Start by changing the
+   example centre's `name` under `centers`. The generated `config.yaml`
+   already gives the package a name and an initial version.
+3. Check your edits:
+
+   ```sh
+   lx-dtypes-package check my_study
+   ```
+
+   If a check fails, use the file and line in the message to find the edit,
+   then run the same command again.
+4. To use terminology shipped with lx-dtypes, name the module in
+   `my_study/config.yaml` and the exact release in the preset's
+   `study_metadata`:
+
+   ```yaml
+   # config.yaml
+   depends_on:
+   - lx_examinations
+   ```
+
+   ```yaml
+   # data/records.yml, inside the study_preset record
+   study_metadata:
+     terminology_requirements:
+     - module: lx_examinations
+       version: 0.1.0
+     inclusion_criteria:
+     - name: colonoscopies
+       concepts:
+       - {module: lx_examinations, version: 0.1.0, kind: examination, name: colonoscopy}
+   ```
+
+   Then check against the shipped releases:
+
+   ```sh
+   lx-dtypes-package check my_study --shipped
+   ```
+
+   `--shipped` uses one shipped release per module: the version named in
+   `terminology_requirements`, otherwise the shipped default. A version that
+   is not shipped fails the check. Without the flag, a shipped dependency is
+   reported as unresolved, with a hint to rerun with `--shipped`. To list the
+   shipped modules and versions:
+
+   ```sh
+   python -c "from lx_dtypes.knowledge_bases import list_packaged_knowledge_bases as l; [print(k.module_name, k.version, k.package_kind, 'default' if k.default else '') for k in l()]"
+   ```
+
+   For terminology in your own folders, pass each folder with
+   `--input-dir PATH` (repeatable) instead.
+
+   To list the examination and finding names you can use with one shipped
+   release, save this script as `list_concepts.py` and run
+   `python list_concepts.py | head -20`. Change `module` and `version` to the
+   release you need. The list includes concepts from the release's own
+   dependencies, because a reference to `lx_examinations@0.1.0` may name any
+   examination or finding that this release or its dependencies define. The
+   full list for `lx_examinations` `0.1.0` has about one hundred lines, hence
+   `head`.
+
+   ```python
+   from lx_dtypes import load_knowledge_base
+   from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
+
+   module, version = "lx_examinations", "0.1.0"
+   release = get_packaged_knowledge_base(module, version)
+   kb = load_knowledge_base(
+       module, version=version, input_dirs=[release.installed_data_root()]
+   )
+   for name in sorted(kb.examination):
+       print("examination", name)
+   for name in sorted(kb.finding):
+       print("finding", name)
+   ```
+
+   For this release the output starts with `examination colonoscopy`,
+   `examination endoscopic_ultrasound` and `examination ercp`, followed by
+   the finding names.
+
+Run `lx-dtypes-package init my_terminology` for a terminology example with an
+examination instead, or `lx-dtypes-package init my_staff --kind application_data`
+for an application-data example with a center employee list. You can generate
+and check these examples locally with just the installed package.
 
 A study package is a versioned folder of YAML definitions. It describes what
 your registry study records and which terminology or validation rules apply.
 Each participating centre can store the same approved package in its own
 location. Package identity is its **name and version**, not its installation
-path. Patient observations belong in the host application's ledger, not in
-these package files.
+path.
 
 | You want to… | Use |
 | --- | --- |
 | Define terminology, examinations, report templates, or validation rules | A package with `config.yaml` and selected `.yml` records |
 | Store packages in a location chosen by your application | `TerminologyService` with an explicit registry path and `register_local()` |
 | Upload a portable package through lx-annotate | The terminology ZIP upload workflow; selection is a separate step |
-| Choose a centre and approved packages for endoreg-db | A deployment setup `.yml` document; see “Deployment setup v1” below |
+| Choose a centre and approved packages for endoreg-db | A deployment setup `.yml` document; see “Deployment setup v2” below |
 | Define datasets or cohorts | A separate `StudySetupDefinition` document |
 | Check patient observations without interrupting capture | The [advisory validation API](cross-layer-validation.md#advisory-validation-during-data-capture) |
 
-For the first exercise, use the supplied `training_preset@1.0.0` example.
-It contains a synthetic centre and examination, with no clinical validation
-rules. Successfully loading it proves the package structure works; it does not
-make it an approved study protocol.
+### Register a package for a host application
 
-1. Copy `docs/examples/dtypes_packages/training_preset/` to a writable authoring
-   location. Keep its folder name and `config.yaml` unchanged for this exercise.
-2. Open the `.yml` files in a text editor. Use spaces for indentation and preserve
-   the field names. The sections below explain each record.
-3. Validate and register the copied directory with the command below.
-4. Have the clinical study owner review the real terminology and validation
-   rules before publishing your own named and versioned package.
-5. Ask the host administrator to select and, where needed, project the approved
-   package into the application. Registration alone does neither.
+For the study using `lx_examinations` above, build a self-contained ZIP
+for the host's terminology upload.
+
+```sh
+lx-dtypes-package export my_study my_study.zip --bundle-shipped
+```
+
+`--bundle-shipped` selects the same releases as `check --shipped` and copies
+the required modules and their dependencies into the ZIP. Use a new output
+path outside the study folder. For a study without shipped dependencies,
+omit the flag. Add `--input-dir PATH` for dependencies in your own folders.
+
+Use `export --shipped` only when the recipient supplies the shipped releases
+during validation. This smaller archive omits those releases. LX-Annotate
+validates each upload in isolation, even when the site already has the exact
+versions registered.
+
+Have the study owner review the real definitions before publishing the package.
+Ask the host administrator to register and select the approved version and, where
+needed, project it into the application. The example below uses
+`my_study@1.0.0`, the identity generated by the starter above.
 
 With `lx-dtypes` installed in the host's Python environment, run this command,
 replacing both absolute paths with your own locations:
 
 ```sh
 lx-dtypes-kb-registry register-local /srv/register-study/terminology/registry.json \
-  --module training_preset --version 1.0.0 \
-  --input-dir /srv/register-study/packages/training_preset
+  --module my_study --version 1.0.0 \
+  --input-dir /srv/register-study/packages/my_study
 ```
 
 The command validates the exact identity and its selected files before updating
@@ -149,7 +248,9 @@ quality gate. ZIP decoding is shared with `TerminologyService`: the defaults
 are 32 MiB compressed, 128 MiB unpacked, and 4096 entries. Duplicate/conflicting
 paths, traversal, symlinks, and invalid packages fail before publication.
 Existing destination folders and ZIP files are never replaced. These functions
-do not register, activate, or persist clinical data.
+do not register, activate, or persist clinical data. Exports of packages that
+declare `package_kind` carry a root `lx-package.json`; imports reject a manifest
+that disagrees with `config.yaml` (see [package kinds](package-kinds.md)).
 
 Hosts owning filesystem policy can use `read_package_archive` and
 `export_package_files` for validated `dict[str, bytes]` mappings, and
@@ -232,10 +333,12 @@ registry file the application's service uses**. A registry in your working
 directory does not configure the host. The host administrator can inspect it
 with `get_terminology_service().registry_path` in the configured Django shell.
 
-`LX_DTYPES_KB_REGISTRY` belongs to the standalone resolver API; it does not
-redirect the host's `TerminologyService`. Setting it is not a substitute for
-configuring the host runtime paths. See [Terminology configuration](terminology.md)
-for initialization, cache behavior, and shared-worker access.
+The resolver, `TerminologyService` and `lx-dtypes-kb-registry` choose the
+registry with one shared rule. A host's Django `LX_DTYPES_KB_REGISTRY` or
+`TERMINOLOGY_ROOT` setting wins over an `LX_DTYPES_KB_REGISTRY` environment
+variable, so exporting the variable in your shell does not redirect a
+configured host. See [Terminology configuration](terminology.md#choose-the-storage-directory)
+for the full order, initialization, cache behavior, and shared-worker access.
 
 ## Coordinate a multi-centre release
 
@@ -295,7 +398,7 @@ This guide owns package structure and the shared deployment document contract.
 Example source files: [manifest](../examples/dtypes_packages/training_preset/config.yaml),
 [preset](../examples/dtypes_packages/training_preset/data/preset.yml),
 [examinations](../examples/dtypes_packages/training_preset/training_terminology/examinations.yml),
-and [optional employees](../examples/dtypes_packages/training_preset/optional/employees.yml).
+and [optional employees](../examples/dtypes_packages/training_preset/training_staff/employees.yml).
 
 ## 1. The directory contract
 
@@ -308,8 +411,9 @@ an_authoring_root/
     ├── training_terminology/        # terminology dependency bundled for portability
     │   ├── config.yaml
     │   └── examinations.yml         # ordinary clinical KB record format
-    └── optional/
-        └── employees.yml           # excluded unless config selects it
+    └── training_staff/              # optional application_data dependency
+        ├── config.yaml
+        └── employees.yml           # used only when listed in depends_on
 ```
 
 Use `.yml` for new data files. **Keep `config.yaml` named exactly this way**:
@@ -339,8 +443,15 @@ instead of overriding it. This replaces the former last-import-wins behavior.
 Packages containing or transitively importing reporting records or study presets,
 and packages under `report_templates/`, emit `ReportTemplateConceptWarning`
 (a `UserWarning` subclass in `lx_dtypes.models.interface.KnowledgeBase`) for locally
-defined clinical concepts, including every finding definition. Concepts
-in their terminology dependencies do not trigger this warning. Conflict errors
+defined clinical concepts, including every finding definition. Runtime loading
+emits at most one warning per affected module. For multiple definitions, its
+`definitions` tuple retains a source-located warning for every concept; the
+summary's `source_file`, `line`, and `column` identify the first definition.
+A single definition retains the original warning format and an empty tuple.
+Package linting expands the tuple into individual diagnostics, and strict
+warning filters still reject affected packages. Retained historical releases
+keep their published bytes; current packages must reference terminology.
+Concepts in their terminology dependencies do not trigger this warning. Conflict errors
 preserve both YAML line locations and identify the terminology definition to keep
 when only one of the conflicting modules is a reporting package. For conflicts
 between two terminology packages, ownership requires author review. Move custom
@@ -361,6 +472,7 @@ select source files for parser evaluation; merged KBs include dependencies.
 | `name` | Required, nonempty module identity. Prefer a stable `snake_case` identifier. |
 | `version` | Required, nonempty string. Quote it; use a new version for published changes. |
 | `description`, `author`, `medical_field` | Optional descriptive metadata. |
+| `package_kind` | Optional: `terminology`, `report_templates`, `study` or `application_data`. Absent means unclassified; see [package kinds](package-kinds.md). |
 | `data.files` | Explicit list of data files relative to the module directory. |
 | `data.dirs` | Optional list of directories scanned recursively for `.yaml` and `.yml` data. |
 | `modules` | Names of composed modules that the loader must resolve. |
@@ -398,6 +510,28 @@ versions. Names must be nonempty and at most 255 characters. Duplicate natural
 identities are invalid; two label sets may share a name if their versions differ.
 Do not populate `centers[].examiners`; use the optional employee record below.
 
+The preset's `study_metadata` names the terminology it uses by exact
+`module` and `version` in `terminology_requirements`. The package check resolves
+these names against the loaded package: each required package must be in
+`depends_on` at that version, and every examination, finding, classification and
+choice named by inclusion criteria, analysis definitions and text-extraction
+rules must be defined in that package or its dependencies. Otherwise the check
+reports `study_reference_unresolved`. See [package kinds](package-kinds.md#what-each-kind-supports).
+
+To ship annotation display defaults, put `label_presentation` inside the
+preset's `study_metadata`. Its ordered `labels` preserve canonical `name`
+references while supplying optional `display_name` and `color` (`#RRGGBB`).
+Ordered `scopes` group these references by expertise for presentation; they do
+not define user permissions. See the executable example in
+[the metadata contract](study-metadata.md).
+
+`locked: true` makes the configured names the allowed-label whitelist when an
+annotation request explicitly selects this study; an empty locked list permits
+no new assignments. Study selection remains optional, existing annotations stay
+visible, and requests without a study context retain their existing behavior.
+Hosts must preserve this metadata during import and enforce the whitelist when
+writing annotations. Package registration alone does not apply runtime settings.
+
 The host preserves existing primary keys. It rejects ambiguous legacy matches
 instead of selecting an arbitrary row. The reused ledger models expose more
 fields than this host projection persists: UUIDs, tags, contact data, and other
@@ -420,12 +554,10 @@ operations.** `import_study_preset` creates examination types and examinations,
 but referenced findings and indications must already exist in the host database.
 It fails and rolls back the whole projection when a reference is missing. It
 does not provision every clinical model just because the package contains it.
-The wider clinical migration is tracked separately in endoreg-db's
-`feature-tracking/DtypesStudyDefinitions.yml`.
 
 ## 5. Employees are always optional
 
-```{literalinclude} ../examples/dtypes_packages/training_preset/optional/employees.yml
+```{literalinclude} ../examples/dtypes_packages/training_preset/training_staff/employees.yml
 :language: yaml
 ```
 
@@ -438,7 +570,10 @@ This is `CenterEmployeeList`, whose nested entries reuse
   The literal `unknown` is not a valid recognition name or center reference.
 - A supplied `center_employee_list` must contain at least one examiner. To
   provide no employees, omit the record or leave its file unselected.
-- Employees may be shipped in terminology packages; they are never required
+- Employees are application data and ship in their own `application_data`
+  package. Package kinds stay separate: a package's own records must belong to
+  its kind, so study presets and terminology packages reference employee lists
+  through `depends_on` instead of defining them. Employees are never required
   for package loading or study-preset import.
 - Host projection adds names to recognition lists. It neither deletes local
   names nor creates clinical examiner identities from this document.
@@ -446,7 +581,7 @@ This is `CenterEmployeeList`, whose nested entries reuse
   unset and lx-anonymizer uses its own configuration. Package validity alone
   does not establish anonymization quality.
 
-To enable the example, uncomment `optional/employees.yml` in `data.files`.
+To enable the example, uncomment `training_staff` in `depends_on`.
 Use neutral package/record identifiers rather than embedding employee names in
 those identifiers. Do not include patient records or secrets in presets.
 
@@ -525,8 +660,9 @@ lx-dtypes-kb-registry register-local ./kb_registry.json \
 That creates a **local authoring registry**, not the host's shared registry.
 It does not copy the package. Keep its source tree available. When working with
 an existing deployed registry, use its governed import workflow rather than
-overwriting its JSON. Do not confuse `LX_DTYPES_KB_REGISTRY` used by standalone
-resolution with the host `TerminologyService` rooted at `TERMINOLOGY_ROOT`.
+overwriting its JSON. An `LX_DTYPES_KB_REGISTRY` exported in your shell selects
+your authoring registry only; a host configured with `TERMINOLOGY_ROOT` keeps
+its own registry.
 
 Once the exact package is registered in the host's shared terminology storage,
 run these from the configured Django host (with database migrations applied):
@@ -547,34 +683,64 @@ preset before adding optional names. Both use explicit package identities;
 neither selects an active study. The host option is `--module-version` because
 Django reserves `--version` for its own version output.
 
-## Deployment setup v1
+## Deployment setup v2
 
-The frozen v1 field contract is `DeploymentSetup` in
-`lx_dtypes.models.contracts.deployment_setup`. A deployment document is a YAML
-mapping with `schema_version: '1.0'`. All keys use `snake_case`; unknown fields
-and unsupported schema versions are errors.
+The field contract is `DeploymentSetup` in
+`lx_dtypes.models.contracts.deployment_setup` (also exported from
+`lx_dtypes.models.contracts`). A deployment document is a YAML mapping with
+`schema_version: '2.0'`. All keys use `snake_case`; unknown fields and
+unsupported schema versions are errors. Each package role requires exactly one
+[package kind](package-kinds.md):
 
 | Field | Contract |
 | --- | --- |
-| `schema_version` | The quoted literal `'1.0'`. |
+| `schema_version` | The quoted literal `'2.0'`. |
 | `site.center_key` | Required immutable host center identity, 1–255 characters: lowercase letters, digits, underscores and hyphens, beginning with a letter or digit. |
 | `site.name` | Required display name, 1–255 characters with no surrounding whitespace. |
-| `reference_packages` | Optional list, default empty; each selection has exact `module` and `version`, and optionally `content_sha256`. The host projects the resolved reference catalogue closure. |
-| `study_packages` | Optional list, default empty; the same identity/digest fields plus `activate`, default `false`. The host resolves definitions and can explicitly select one active registry knowledge base. |
+| `reference_packages` | `application_data` packages. The host projects the resolved reference catalogue closure. |
+| `terminology_packages` | `terminology` packages. |
+| `report_template_packages` | `report_templates` packages, each with optional `activate` (default `false`). At most one selection in the document may activate. |
+| `study_packages` | `study` packages. `activate` is not allowed. |
 | `content_sha256` | Optional 64-character lowercase hexadecimal digest of the complete resolved source dependency closure. Use the digest produced by planning, not a hash of this setup file. |
 | `adopt_existing` | Boolean, default `false`. Explicitly allow equivalent legacy reference rows to be adopted with preserved primary keys; never overwrite conflicting content. |
 
-Versions are exact strings, not range selectors. Each package role can select a
-module only once. The same module may appear in both roles only with matching
-version and digest pins. Conflicting selections and more than one
-`activate: true` are invalid.
+Every role is an optional list (default empty) of selections with exact
+`module` and `version`, and optionally `content_sha256`. Versions are exact
+strings, not range selectors. Each role can select a module only once. The same
+module may appear in several roles only with matching version and digest pins.
 Unknown selections fail; a missing package is never replaced by a default.
-When a digest is omitted, planning resolves it into the reviewed lock artifact.
-Applying requires a matching lock and checks content again.
+When a digest is omitted, planning resolves it into the reviewed lock artifact
+(`DeploymentLock`, `schema_version: '2.0'`). Applying requires a matching lock
+and checks content again.
+
+`check_deployment_setup_kinds(setup, kind_lookup)` is the pure role check.
+`kind_lookup` maps `(module, version)` to the registry's package kind
+(declared, catalog or migrated) or `None`. A selection whose kind is unknown,
+unclassified or different from its role raises `DeploymentKindError`; its
+`problems` list every offending package as a `DeploymentKindProblem`. The check
+never guesses a kind.
+
+### Migrating v1 documents
+
+v1 documents (`schema_version: '1.0'`, `DeploymentSetupV1`) remain readable
+through `parse_any_deployment_setup`, which selects the model by
+`schema_version`; `parse_deployment_setup` accepts v2 only. Convert them with
+`migrate_deployment_setup_v1_to_v2(setup_v1, kind_lookup)`:
+
+- v1 `reference_packages` stay `reference_packages`.
+- Each v1 `study_packages` selection moves to the role of its package kind.
+- `activate: true` is kept only when the selection becomes a
+  `report_template_packages` entry; otherwise migration fails.
+- An unclassified or unknown package fails migration, listing the package.
+- The result is kind-checked as v2.
+
+v1 locks (`DeploymentLockV1`) are readable through `parse_any_deployment_lock`
+but are not v2 locks.
 
 The host command exports templates directly from `lx_dtypes/setup_templates/`:
-`minimal`, `coloreg`, `training`, and `green_endoscopy`. Export one rather than
-copying a second maintained schema example:
+`minimal`, `coloreg`, `training`, and `green_endoscopy`. The `coloreg` template
+selects `coloreg@0.3.0` under `report_template_packages`. Export one rather
+than copying a second maintained schema example:
 
 ```sh
 python manage.py setup_deployment template coloreg --output setup.yml
@@ -582,9 +748,9 @@ python manage.py setup_deployment schema --output deployment_setup.schema.json
 ```
 
 The generated JSON Schema is the editor contract. The runtime Pydantic model
-also checks invariants that require validation across fields; registry and host
-checks happen after schema validation. To change the site's identity, edit the
-template before first import and preserve the chosen key thereafter.
+also checks invariants that require validation across fields; registry, kind
+and host checks happen after schema validation. To change the site's identity,
+edit the template before first import and preserve the chosen key thereafter.
 
 `activate: false` means leave the current active selection unchanged. Activation
 is registry knowledge-base selection, not clinical approval, dataset creation,
@@ -595,9 +761,15 @@ choose arbitrary filesystem/network sources, or execute code.
 
 Run `setup_deployment validate`, then `plan`, review its generated lock, and use
 `apply` as documented in the host guide. Package registration, database migrations
-and registry provisioning remain explicit operations. A change to this frozen
-document contract requires a schema-version decision and coordinated host
-support; do not silently reinterpret existing v1 fields.
+and registry provisioning remain explicit operations. A change to this document
+contract requires a schema-version decision and coordinated host support; do not
+silently reinterpret existing fields.
+
+## Finding tags for study setup
+
+`finding_tags` belongs to the study setup document, not to packages. See
+[Finding tags for study setup](knowledge-base-authoring.md#finding-tags-for-study-setup),
+which also explains how setup `finding_tags` differ from terminology `tags`.
 
 ## Complete reference catalogues
 
@@ -608,31 +780,122 @@ it never names an arbitrary Django model or executable import. All fields use
 snake_case, unknown fields fail validation, references use semantic names and
 versioned label sets use both name and integer version.
 
+### Start with one record and add links as needed
+
+Ask who owns the value. A centre owns its display name. Several label sets
+can share the same label, so the label needs a stable identifier of its own.
+
+| What you are adding | What to write | Why |
+| --- | --- | --- |
+| A property of this record | A direct value such as `display_name: Demo North` | Changing the text affects only this record. |
+| An optional relationship with no target | An explicit `null` where allowed, such as `label_type: null` | A label can exist before you decide how to group it. |
+| A link within this package | An identity such as `{name: demo_start}` | The target can live in another selected file. Define it once. |
+| A link to a different package | The same identity plus the owning module in `depends_on` | The loader needs that package to find the target. An installed folder alone does not declare a dependency. |
+
+In LX Terminology Editor, **Referenzdaten in Teilen erstellen** offers
+independent drafts for site data, annotations and clinical references.
+You can also build the following package by hand.
+
+**1. Start with one label.** Create `reference_data/demo_labels/config.yaml`.
+
 ```yaml
-- model: reference_catalog
-  name: contraindications
-  payload:
-    schema_version: '1.0'
-    records:
-      - record_type: contraindication
-        name: declared_contraindication
-        description: 'An explicitly authored contraindication definition.'
+name: demo_labels
+version: "1.0.0"
+package_kind: application_data
+data:
+  files: [label.yml]
 ```
 
-A complete executable package is shipped at `lx_dtypes/data/terminology/endoreg_reference`.
-Its `config.yaml` explicitly selects 50 `.yml` files. It preserves the previous
-EndoReg bootstrap catalogue as `endoreg_reference@1.0.0`, including clinical
-categories that do not fit the existing findings graph: diseases, medications,
-laboratory definitions and examination times. Operational records have explicit
-types too; patient records, employee names, model weights and active-model
-selection are outside this contract.
+Save this list as `label.yml` beside the manifest. The description belongs to
+this label. An optional label type can be linked later.
 
-Optional packages use the same format:
+```yaml
+- model: reference_catalog
+  name: demo_labels_label
+  name_de: Label
+  payload:
+    schema_version: "1.0"
+    records:
+      - record_type: label
+        name: demo_start
+        description: Start of the demonstration
+        label_type: null
+```
 
-- `endoreg_workforce@1.0.0`: 39 profession, qualification and shift reference
-  definitions across five `.yml` files; no employees or assignments.
-- `endoreg_green_endoscopy@1.0.0`: 153 sustainability definitions across twelve
-  `.yml` files, with shared units and centers from `endoreg_reference`.
+From the directory containing `reference_data/`, run
+`lx-dtypes-package check reference_data/demo_labels`. You can stop here.
+
+**2. Add a set when you need a group.** In the same draft, change the file
+list to `files: [label.yml, label_set.yml]`. Create `label_set.yml` alongside
+the label. Both files are selected by one manifest, so no additional module
+is needed.
+
+```yaml
+- model: reference_catalog
+  name: demo_steps_label_set
+  name_de: Label-Set
+  payload:
+    schema_version: "1.0"
+    records:
+      - record_type: label_set
+        name: demo_steps
+        version: 1
+        description: null
+        labels: [{name: demo_start}]
+```
+
+The integer identifies the set version. A reference to this set uses
+`{name: demo_steps, version: 1}`. The quoted package version identifies the
+whole release. Run the same check again. For an already published package,
+make changes in a new version.
+
+**3. Split only when the parts should be released independently.** For example,
+several teams can share `demo_labels` while choosing their own sets. Keep
+the first manifest and `label.yml` as in step 1. Put `label_set.yml` in
+`reference_data/demo_steps/` with this separate `config.yaml`.
+
+```yaml
+name: demo_steps
+version: "1.0.0"
+package_kind: application_data
+depends_on: [demo_labels]
+data:
+  files: [label_set.yml]
+```
+
+```bash
+lx-dtypes-package check reference_data/demo_steps --input-dir reference_data/demo_labels
+```
+
+Use the module name in `depends_on` and supply the exact release directory
+when checking. A missing target means you should check its spelling, type and
+owning release. Copying it can give two packages the same identity. Before
+host import, validate all relationships through `ReferenceCatalogSnapshot`.
+
+### Shipped reference packages
+
+Choose the smallest package that owns the records you need. Each directory
+under `lx_dtypes/data/reference_data/` has a `config.yaml` listing its inputs.
+For example, add a new centre to `endoreg_host/center.yml` in a new release.
+An endoscope links to that centre by name. Both are in the same package.
+A separate sustainability package declares `endoreg_host` in `depends_on`
+to refer to that centre without copying it.
+
+| Package | Own records | Dependencies |
+| --- | --- | --- |
+| `endoreg_host@1.0.0` | 43 centre, equipment, document processing, gender and tag rows | None |
+| `endoreg_annotations@1.0.0` | 66 labels, sets, label types, segmentation and model rows | None |
+| `endoreg_clinical_reference@1.0.0` | 176 application rows for diseases, medications, labs, risks and related records | `lx_units` and `endoreg_information_sources` |
+| `endoreg_reference@3.0.0` | No rows of its own | All three packages above |
+| `endoreg_workforce@1.0.0` | 39 profession, qualification and shift definitions | None |
+| `endoreg_green_endoscopy@1.1.0` | 153 sustainability definitions | `endoreg_host` and `lx_units` |
+
+For the complete 285-row catalogue select `endoreg_reference@3.0.0` once.
+Hosts pinned to `2.0.0` can keep loading that exact release with its original
+dependencies. A host upgrade requires an explicit selection and a review of
+the new snapshot before projection. Versions `1.0.0`, `1.1.0` and `2.0.0` remain
+under `release_archive/endoreg_reference/`. The first two contain legacy clinical
+copies and still fail strict package-kind lint.
 
 Unnamed center/resource, center/waste, product/material and product/weight records
 use explicitly declared composite natural keys. Quantities are content, not
@@ -640,8 +903,7 @@ identity. Never invent a synthetic `name` for a host table without that field.
 The finite-number contract uses null for missing legacy product weights; it
 rejects infinity and NaN in authored packages.
 
-`coloreg@0.2.0` adds `endoreg_reference` to its standard dependency closure while
-retaining the original `coloreg@0.1.0` resources. Resolved catalogues can be
+`coloreg@0.3.2` requests `endoreg_annotations` for snare labels. Resolved catalogues can be
 exported through `KnowledgeBase.export_record_lists()["reference_catalogs"]`.
 Before projection, `ReferenceCatalogSnapshot` validates the complete dependency
 closure and its content digest. Duplicate identities, duplicate links and
@@ -655,6 +917,42 @@ See the endoreg-db dataloader guide for dry-run reconciliation, explicit legacy
 adoption, projection selection and transaction semantics. New identities or
 clinical changes require new package versions; changing bytes under an imported
 identity is rejected.
+
+### Migrating existing rows to a newer package during loading
+
+EndoReg applies safe reference updates during `load_base_db_data`,
+`import_reference_catalog`, and `import_clinical_reference_data`. This also
+covers terminology projected as a dependency of an application package. Use
+`--dry-run` to inspect pending updates and conflicts. Each successful import
+records its applied field changes alongside
+the immutable receipt for the exact package and projection. The receipt and
+row updates commit together. Repeating the same import returns its recorded
+history without replaying it. Use `--verify` to compare the stored rows against
+the selected package.
+
+The shared `reference_migration` planner classifies changes to fields that
+EndoReg projects into database rows. For standalone terminology, this includes
+authored German display names, descriptions and other explicitly projected
+attributes. Graph-only terminology stays in the package snapshot. Identity,
+relationship and other clinical meaning changes still require a dedicated
+migration.
+
+| Difference | Decision |
+|---|---|
+| An authored `name_de` changed | `update_display`, automatic |
+| `description` absent (null, empty or `unknown`) and the package authors text | `fill_missing`, automatic |
+| Exact old and new value listed in `lx_dtypes/data/migrations/reference_migrations.yml` for the target `module@version` | `declared`, automatic |
+| Anything else, including overwriting or erasing existing text | `conflict` |
+
+A conflict blocks the entire import. Add reviewed scalar corrections to
+`lx_dtypes/data/migrations/reference_migrations.yml` under the new release's exact target identity.
+Include the previous value, the value authored by the release, and a reason.
+Leave previously released targets stable so the same migration remains
+available to installations upgrading later.
+
+For example, `endoreg_reference@1.1.0` stored `InformationSource` `unknown` with
+no description, while `@2.0.0` ships `Data source is unknown.` That is a
+`fill_missing` change and needs no rule.
 
 ## 8. Agent and reviewer checklist
 
@@ -691,17 +989,19 @@ identity is rejected.
 | Label-set import is invalid | Supply an integer `version` and valid label references. |
 | Package loads but host import fails | Clinical references may be absent, legacy identities ambiguous, or center keys incompatible. |
 | Edited installed files do not appear | Publish/register a new version instead of relying on mutation of cached package content. |
+| Digest mismatch or identity conflict for a shipped release | A published release was changed in place. See the error reference in [Terminology releases](terminology-releases.md) and run `uv run python scripts/kb_catalog.py status`. |
 
 Dataset/cohort YAML using `StudySetupDefinition` is a separate document contract.
 Both cohorts and `StudyPreset` can carry validated `study_metadata` for participating
 centers, age groups, exact terminology dependencies, and inclusion criteria. See
-[the shared metadata contract](study-metadata.yml) for fields and host evaluation
+[the shared metadata contract](study-metadata.md) for fields and host evaluation
 semantics. Metadata does not grant patient access or activate terminology.
 Do not put it in a KB data directory or wrap it in `model: study_preset`. Follow
-the study-setup section of the authoring guide for that workflow.
+[Dataset and live-cohort setup templates](knowledge-base-authoring.md#dataset-and-live-cohort-setup-templates)
+for that workflow.
 
-For the ColoReg resection study, see the [endpoint and linkage specification](coloreg-resection-study.yml).
-Its [study document](../../lx_dtypes/data/study_metadata/coloreg_resection.yml) uses
+For the ColoReg resection study, see the [endpoint and linkage specification](coloreg-resection-study.md).
+Its [study document](../../lx_dtypes/data/studies/coloreg_resection.yml) uses
 `StudySetupDefinition`; lesion-size filtering and longitudinal analysis remain
 explicit host operations.
 

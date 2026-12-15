@@ -10,12 +10,106 @@ guide to advisory validation and strict boundary validation.
 
 ## Single source of truth
 
+Every package-owned object model inherits a profile from
+`lx_dtypes.models.model`, including contracts, KB definitions, ledger records,
+metadata, configuration, and standalone helper models:
+
+| Profile | Common policy |
+| --- | --- |
+| `DtypesModel` | Reject unknown object fields; retain capture-model coercion and mutability. |
+| `StrictContractModel` | Also require native Python field types. |
+| `FrozenContractModel` | Also reject field assignment. |
+| `DtypesRootModel[T]` | Validate the declared root value; mapping keys are data rather than extra object fields. |
+
+Existing model-specific field constraints, validators, serializers, and deliberate
+normalization remain authoritative. A shared base does not imply that every
+timestamp is a UTC date, every number is nonnegative, or every model is immutable.
+Frozen objects may still contain mutable lists or dictionaries; evaluation
+boundaries reparse model instances instead of trusting their construction history.
+
+The [machine-readable boundary inventory](../model-boundaries.yml) records every
+explicit extra-field projection/extension, framework adapter, and retained
+contract dependency on runtime engines. It also lists models whose previously
+implicit extra-field behavior now rejects unknown fields. This is an intentional
+compatibility change: remove unsupported payload fields rather than relying on
+silent dropping. Explicit FHIR extensions, provider metadata and versioned host
+projections keep their declared policies. The inventory describes architecture;
+the executable policies live in the shared model classes.
+
 The knowledge-base model registry defines supported package records; the parser
 owns aliases; `KnowledgeBaseConfig` and `DataLoader` own manifest normalization
 and dependency selection. Authoring checks consume these definitions rather than
 maintaining a second schema or dependency resolver. `CoreConceptCollection`
 owns concept-graph invariants, and the reporting readiness engine owns template
 publication checks.
+
+Pydantic registries have one owner in each domain's `pydantic_main.py`. Django
+aggregation reuses those definitions and adds ORM adapters only when requested.
+`lx_dtypes.models.MODELS`, both domain lookups, and `Ledger` import without Django
+setup. `VideoFileDjango` belongs to `l_vid_file_django_lookup` rather than the
+Pydantic lookup; its existing explicit adapter import remains available.
+
+## Contract and evaluation ownership
+
+| Layer | Responsibility |
+| --- | --- |
+| Contracts and shared models | Data shapes, local field/cross-field invariants and transport serialization. |
+| Knowledge base | Versioned definitions, admissible relationships and declarative rules. |
+| Ledger | Observed values, identities and explicit terminology/evidence references. |
+| `lx_dtypes.evaluation` | Parse through the owning model, delegate semantic rules, return findings or derived results. |
+| Host adapters | Resolve authorized records, persist data and enforce transactions. |
+
+`parse_contract(Model, payload)` and `parse_contract_json(Model, text)` are strict
+boundaries: they return a validated model or raise its validation error.
+`validate_contract` and `validate_contract_json` use exactly those parsers but
+return the canonical findings contract for expected validation failures. JSON
+parsing retains Pydantic's native date and UUID semantics; decoding a JSON date
+into a Python string is not equivalent to passing a native datetime to a strict
+Python model.
+
+```python
+from lx_dtypes.evaluation import parse_contract, validate_contract_json
+from lx_dtypes.models.contracts.time import PtsTimestamp
+
+reading = parse_contract(PtsTimestamp, {
+    "clock_id": "video-generation-1", "ticks": 90000,
+    "time_base_num": 1, "time_base_den": 90000,
+})
+result = validate_contract_json(PtsTimestamp, reading.model_dump_json())
+assert result.value == reading
+```
+
+Examination and time-offset assessment delegate to the KB's existing rules.
+`assess_time_offset` uses the same contract/terminology report as examination
+assessment, checking the exact owning module/version and reference clock kinds.
+Expected semantic failures have machine-readable codes; broken configuration and
+programming errors propagate. Neither assessment authorizes persistence.
+Electrical frame alignment lives in `evaluation.electrical` and numeric rule
+interpretation in `evaluation.numeric`. Their legacy public imports delegate to
+these implementations; no second algorithm or rule set is maintained.
+
+The inventory makes the remaining structural outliers explicit. In particular,
+package snapshots still restore runtime KBs to check graph/digest/readiness, and
+study exchange still recomputes assessments while validating its current wire
+contract. Removing those checks would loosen existing persistence guarantees, so
+their reverse dependencies remain checked exceptions. Dataset envelopes embed
+ledger videos; revision payloads reuse medical write DTOs; table mappings depend
+on the canonical KB registry and descriptor definitions. Installed example modules,
+historical ORM placement, and report-template compatibility paths are also listed.
+Two legacy contract convenience helpers still load YAML files, and prediction
+configuration can carry a Python activation callable. These are identified
+separately from portable wire models; new file loaders belong under interfaces.
+
+All tests and fixtures belong in `tests/`. Former package-local API tests now run
+in the normal unit lane. Terminology checks that replace framework modules run
+through `tests/test_terminology_verification.py` in a dedicated subprocess; their
+doubles cannot replace Django in the main test process.
+
+Run `uv run python scripts/lint_model_boundaries.py` before submission. The same
+check runs in pytest and the pre-commit quality gate. It rejects direct Pydantic
+base bypasses, unreviewed extra-field policies or runtime imports, framework
+adapter drift, and stale exceptions. `--report` prints current observations
+without changing or approving the inventory.
 
 For one explicit manifest, `lx_dtypes.packages.validate_package` composes those
 checks with optional ledger examinations through `assess_examination`. It does
@@ -26,25 +120,74 @@ documents the public API and its distinction from runtime registry loading.
 
 ## Advisory validation during data capture
 
-Use `lx_dtypes.validation` when incomplete or inconsistent input should produce
+Use `lx_dtypes.evaluation` when incomplete or inconsistent input should produce
 feedback without interrupting the caller:
 
 ```python
 from lx_dtypes import load_knowledge_base
-from lx_dtypes.validation import assess_examination
+from lx_dtypes.evaluation import assess_examination
 
 kb = load_knowledge_base("report_template_examples")
+payload = {
+    "patient": "synthetic_patient",
+    "examination": "star_upper_gi_endoscopy",
+    **kb.config.knowledge_base_identity.model_dump(),
+}
 report = assess_examination(
-    kb,
-    {
-        "patient": "synthetic_patient",
-        "examination": "star_upper_gi_endoscopy",
-        **kb.config.knowledge_base_identity.model_dump(),
-    },
-    template_name="star_upper_gi_main",
+    kb, payload, template_name="star_upper_gi_main", language="en"
 )
-print(report.model_dump(mode="json"))
+print(report.ok, report.study_evaluated)
+for issue in report.issues:
+    print(issue.code, issue.level, issue.message)
 ```
+
+Messages are German unless you pass `language="en"`; see
+[message language](#advisory-validation-language). The output is:
+
+```text
+False True
+failed_finding_validator_dependency error Examination validator 'Basisangaben zur Gastroskopie vorhanden' depends on failing findings validator 'Pathologische Ösophagusschleimhaut dokumentiert'.
+finding_not_present error Please document the finding 'Esophageal mucosal abnormality'.
+```
+
+This failure is expected. The payload is valid, so the template rules ran
+(`study_evaluated` is `True`). The `star_upper_gi_main` template requires the
+esophageal mucosa finding, and the payload records no findings. The second issue
+is the missing finding. The first issue is a consequence of it: the template's
+examination validator depends on the failing finding check. Validator names come
+from the knowledge base and appear in German where it defines no English name.
+
+To fix it, record the finding in `patient_findings`. Each entry is a ledger
+`PFinding`. Take the canonical finding name from the knowledge base instead of
+the display name in the message:
+
+```python
+missing = next(i for i in report.issues if i.code == "finding_not_present")
+finding_name = kb.findings_validator[missing.validator_name].finding
+print(finding_name)
+
+payload["patient_findings"] = [
+    {"finding": finding_name, "patient_examination": "synthetic_examination"}
+]
+report = assess_examination(
+    kb, payload, template_name="star_upper_gi_main", language="en"
+)
+print(report.ok, report.study_evaluated)
+for issue in report.issues:
+    print(issue.code, issue.level, issue.message)
+```
+
+```text
+star_upper_gi_mucosa_esophagus_abnormal
+True True
+```
+
+Both errors are resolved, and there are no further issues. This template only
+checks that the finding exists. Other templates may also require
+classifications. For a finding with classification choices, see the
+[runtime validator payload](report-template-infrastructure.md#runtime-validator-payload-shape).
+
+`lx_dtypes.validation` remains a compatibility re-export of the same functions.
 
 The knowledge base owns terminology and predefined study rules. The ledger owns
 observations and their terminology provenance. Contracts own the exchange shape.
@@ -64,6 +207,8 @@ Reports have a versioned shape (`schema_version="1.0"`) and ordered issues with
 Consumers branch on codes, display messages, and use paths to identify contract
 fields. `ok` means no error-level findings; warnings remain visible. It is not
 authorization to persist or a statement of clinical correctness.
+
+(advisory-validation-language)=
 
 Both `validate_contract()` and `assess_examination()` accept a keyword-only
 `language="de"` or `language="en"`. They use the shared default from
@@ -246,7 +391,7 @@ paginated examination preview.
 For ColoReg, `assemble_coloreg_analysis_units` binds the original polyp,
 index resection and follow-up roles using explicit lesion references. Missing
 or out-of-scope history remains unavailable. The
-[ColoReg specification](coloreg-resection-study.yml) owns endpoint meanings,
+[ColoReg specification](coloreg-resection-study.md) owns endpoint meanings,
 protocol decisions and denominator choices.
 
 This is a descriptive statistics method, not a hypothesis significance test.
@@ -293,7 +438,37 @@ Import verifies readable sheets against the canonical representation and
 rejects formulas or edited projections. This workbook is a lossless exchange
 format, not a second editable ledger.
 
-For existing or edited research spreadsheets, use the separate, existing
+### From report annotations to Excel in LX-Annotate
+
+1. Finalize the structured report and link its examination to a dataset in the
+   saved cohort. A draft or a phrase in free text alone supplies no structured
+   observation.
+2. In the study protocol, choose the preferred report author profession and
+   save. For each examination the host prefers the latest eligible finalized
+   report by that profession, then another eligible finalized report, then the
+   saved examination record. Leaving the preference empty selects examination
+   records directly.
+3. In step 5, capture the cohort and review the counts by source. Capture again
+   after changing reports. Download the **whole study** workbook, which can
+   include other cohorts and earlier captures. Store it as protected research data.
+4. Join `Observations` to `Collections` by `record_uuid`. Keep `finding_uuid` to
+   distinguish repeated findings. When reports supplied records, use the same
+   `record_uuid` in `Report sources` to check the report version and profession.
+   A report can have several source documents.
+
+### Mapping an existing spreadsheet
+
+For a first migration, save a cohort with an exact terminology requirement.
+Select table import, the package and center, then choose the file. In the mapping
+assistant, select the worksheet and header row, review suggested columns, and
+map local values to the package identifiers. Use a stable row identifier.
+Save the mapping, validate, and compare the eligible examination count with the
+expected population before importing. Validation rolls back its trial writes.
+Reuse the mapping for subsequent files with the same layout. An unchanged LX
+exchange workbook has its own import action and requires accessible matching
+patient and examination identities.
+
+For existing or edited research spreadsheets, use the
 `TableMapping` contract in `lx_dtypes.models.contracts.table_import`. Explicit
 column names and `values` mappings translate local wording to exact-version
 concept identifiers. A classification may use the original column shorthand,
@@ -303,6 +478,99 @@ column and source representation (`text`, `integer`, `number`, `boolean` or
 bounds and admissible values. The parser converts source representation and
 delegates value validation to that owning definition. It does not invent
 terminology or execute mapping expressions.
+
+Schema `1.0` maps one row to one examination and selects the header through
+`source.header_row`. Repeated header names keep the last occurrence. The
+serialized schema `1.0` representation remains byte-compatible with existing
+mappings.
+
+Schema `1.1` selects a detected table through `source.block`. Store the
+header's top-left cell as `anchor` and choose the orientation `rows` or
+`columns`. The `header_rows` field counts headers along that axis. For a table
+without headers, use `header_rows: 0` and set `anchor` to the top-left data cell.
+An optional `last_row` limits the table at an absolute sheet row. The anchor
+stays stable as rows are added to an export. Detected ranges and block IDs
+belong to the inspection response.
+
+The host returns a typed `TableLayout` with sheet and block geometry, column
+headers and profiles, key-value keys, and explicitly requested table-column
+values. The layout omits title and note text, the values in key-value blocks,
+and data cells outside explicit value requests.
+
+Use the column key shown in the layout when writing a mapping. A single
+header keeps its text, multi-level header parts join with ` / `, and a blank
+header uses `col:<letter>`. Duplicate headers receive a space, `#`, and the
+one-based occurrence number. A generated key that collides with a literal
+header repeats its suffix until it is unique. For example, headers `Finding`,
+`Finding`, and `Finding #2` yield `Finding #1`, `Finding #2 #2`, and
+`Finding #2`. Select the physical occurrence you want and store its exact
+key in the mapping. Add key-value block anchors to
+`source.context` to make the value for each key available on every record
+as `kv:<key>`. A row mapping can use the context columns for patient identity
+when the source document states those details once above the table.
+
+Set `source.record_shape.kind` to `grouped` for long-format exports and
+provide a list of source column keys in `source.record_shape.key`. A group
+covers consecutive source records sharing the key. Each group uses its
+mapped `row_id` for replay identity. Finding groups may define named
+`interventions`. Named `indications` may include classifications and
+descriptors, and named `examiners` map source values into the examination.
+See the study table import guide in the endoreg-db repository's docs folder
+for supported formats, examples and the host import workflow.
+
+Default English/German header aliases and common gender/examination translations
+live in `lx_dtypes/data/vocabularies/table_import_vocabulary.yml`. Load a fresh validated copy
+and obtain candidate source headers with:
+
+```python
+from lx_dtypes.models.interface.table_import import load_table_import_vocabulary
+
+vocabulary = load_table_import_vocabulary()
+candidates = vocabulary.suggest_columns(["Vorname", "Nachname", "Geburtsdatum"])
+# {"first_name": ["Vorname"], "last_name": ["Nachname"], "dob": ["Geburtsdatum"]}
+gender_values = vocabulary.fields["gender"].values
+```
+
+Header matching ignores surrounding whitespace and letter case only; it retains
+original headers and all candidates. Multiple candidates require a host/user
+choice, not concatenation. Generic `id`, `name`, `date`, patient IDs and free-text
+report columns are deliberately not inferred. Value translations are exact
+strings for copying into `TableColumn.values`; they do not normalize cells or
+supply missing values. Unknown gender codes and ambiguous numeric codes require
+an explicit local mapping. Hosts must review suggestions, verify target concepts
+against the selected exact KB version, and supply mapping identity, required
+fields, date formats and finding/classification groups. Loading this vocabulary
+does not change `TableMapping` validation or perform an import.
+
+For concept columns and cell values, pass the already resolved knowledge base:
+
+```python
+vocabulary = load_table_import_vocabulary(knowledge_base)
+choices = vocabulary.suggest_concepts("Koloskopie", concept_type="Examination")
+# Each candidate carries name, concept_type, source_module, and the selected KB identity.
+size_columns = vocabulary.suggest_concepts("Lesionsgröße", concept_type="Classification")
+```
+
+The YAML `concept_models` list selects 25 registered model collections: clinical
+concepts and their types, classification choices and descriptors, units,
+information sources, citations, report concepts and validators. Every record in
+those collections contributes its canonical identifier and authored English and
+German labels. This includes dependency and custom-package concepts without
+copying their definitions into another catalogue. `concept_aliases` adds curated
+abbreviations and common table terms only when the target exists in the selected
+KB. No KB argument means header/value defaults only; no package is selected
+implicitly. Employee lists, study presets and nested reference-catalogue records
+are outside this concept lookup.
+
+Concept lookup trims whitespace and ignores case, preserving all matching
+candidates. Optional `concept_type` uses registered names such as `Finding`,
+`ClassificationChoice`, `ClassificationChoiceDescriptor` or `Unit`. The candidate
+KB identity is the selected dependency closure; `source_module` identifies the
+defining module within it. Neither a matching label nor a matching identifier
+proves a concept is admissible for a particular examination, finding or
+classification. Hosts must review relationships through the selected KB before
+constructing `TableMapping` groups. The lookup does not infer lesion grouping,
+parse quantities, convert units, or add new fields to the table import contract.
 
 These transports share the same stored collections. Host workflows explicitly
 capture validated ledger observations before export; export itself does not

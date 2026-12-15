@@ -3,7 +3,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, TypedDict, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
+
+from lx_dtypes.models.model import DtypesModel, FrozenContractModel
 
 from .json_types import JsonObject as BaseJsonObject
 from .json_types import JsonValue as BaseJsonValue
@@ -55,7 +57,7 @@ def _empty_json_object() -> JsonObject:
     return {}
 
 
-class VideoReimportRequestPayload(BaseModel):
+class VideoReimportRequestPayload(DtypesModel):
     """Validated request payload for video re-import endpoints."""
 
     model_config = ConfigDict(extra="allow", str_strip_whitespace=True)
@@ -67,6 +69,13 @@ class VideoReimportRequestPayload(BaseModel):
     test_run: bool | None = None
     n_test_frames: int | None = Field(default=None, ge=1)
     delete_frames_after: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_recovery_history_in_request(cls, value: object) -> object:
+        if isinstance(value, Mapping) and "recovery" in value:
+            raise ValueError("Recovery history is assigned by the server")
+        return value
 
     @field_validator(
         "refresh_predictions",
@@ -104,21 +113,25 @@ class VideoReimportRequestPayload(BaseModel):
         )
 
 
-class VideoReimportHistoryConfig(BaseModel):
-    """Persisted processing-history config for a video re-import job."""
+class VideoRecoveryReimportPayload(FrozenContractModel):
+    """Server-owned coordinates for reprocessing with a recovery receipt."""
 
-    model_config = ConfigDict(extra="forbid")
+    previous_sensitive_meta_id: int | None = Field(default=None, ge=1)
+    hub_reimport_notice: bool = False
+
+
+class VideoReimportHistoryConfig(DtypesModel):
+    """Persisted processing-history config for a video re-import job."""
 
     kind: VideoReimportOperation = VIDEO_REIMPORT_OPERATION
     queue: str = Field(min_length=1)
     refresh_predictions: bool = True
     prediction_payload: JsonObject = Field(default_factory=_empty_json_object)
+    recovery: VideoRecoveryReimportPayload | None = None
 
 
-class VideoReimportDispatchResult(BaseModel):
+class VideoReimportDispatchResult(DtypesModel):
     """Queue or inline execution result returned by video re-import dispatch."""
-
-    model_config = ConfigDict(extra="forbid")
 
     task_id: str
     mode: VideoReimportJobMode
@@ -136,10 +149,10 @@ class VideoReimportDispatchResult(BaseModel):
         return cast(JsonObject, self.model_dump(mode="json", exclude_none=True))
 
 
-class VideoReimportPredictionRefreshPayload(BaseModel):
+class VideoReimportPredictionRefreshPayload(DtypesModel):
     """Fallback prediction-refresh status produced after inline re-import."""
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     status: VideoReimportPredictionRefreshStatus
     queued: bool = False
@@ -173,7 +186,7 @@ class VideoReimportApiResponseData(TypedDict, total=False):
     prediction_refresh: JsonObject
 
 
-class VideoReimportApiResponsePayload(BaseModel):
+class VideoReimportApiResponsePayload(DtypesModel):
     """Validated API response payload for video re-import endpoints."""
 
     model_config = ConfigDict(extra="allow", str_strip_whitespace=True)
@@ -254,6 +267,7 @@ __all__ = [
     "VIDEO_REIMPORT_OPERATION",
     "JsonObject",
     "JsonValue",
+    "VideoRecoveryReimportPayload",
     "VideoReimportApiResponseData",
     "VideoReimportApiResponsePayload",
     "VideoReimportApiStatus",

@@ -19,6 +19,7 @@ exchange. The package also supports FHIR conversion and Django integration.
 ## Highlights
 
 - Reusable models for terminology, patient records, reports, and host integration.
+- Shared model policies and an explicit contract/evaluation boundary.
 - Versioned YAML knowledge bases with deterministic loading.
 - Report-template checks for structure, coverage, and captured data.
 - FHIR clinical data and terminology conversion.
@@ -29,26 +30,61 @@ before `1.0` may include documented breaking changes.
 
 ## Installation
 
-`lx-dtypes` supports Python 3.12.
+`lx-dtypes` supports CPython 3.12. The PyPI release workflow builds Linux
+x86-64 and ARM64 manylinux wheels, Intel and Apple Silicon macOS wheels, and
+one source distribution.
 
 ```bash
 python -m pip install lx-dtypes
 ```
 
+Dispatch the [publish workflow](.github/workflows/publish.yml) to build the full
+set and test each installed wheel. The dispatch can optionally upload to
+TestPyPI. Publishing a GitHub release tagged `v<version>` submits the same
+verified artifacts to TestPyPI and then PyPI using Trusted Publishing.
+
 ## Quick start
 
-Validate a study setup without raising for invalid input:
+Create a local package of definitions from a working example:
+
+```sh
+lx-dtypes-package init my_terminology
+# Edit my_terminology/data/records.yml in a text editor.
+lx-dtypes-package check my_terminology
+```
+
+Use `init my_study --kind study` for a study preset with an example centre.
+The command creates the manifest and assigns the initial version. See the
+[first-package guide](docs/guides/dtypes-package-structure.md#start-here-your-first-study-package)
+for editing and registration.
+To check a package against terminology shipped with lx-dtypes, run
+`lx-dtypes-package check my_study --shipped`.
+For site installation, include the required shipped releases with
+`lx-dtypes-package export my_study my_study.zip --bundle-shipped`.
+
+Validate a study setup without raising for invalid input. A study setup is a
+standalone YAML document that defines the datasets and cohorts of one research
+project; see
+[Dataset and live-cohort setup templates](docs/guides/knowledge-base-authoring.md#dataset-and-live-cohort-setup-templates).
 
 ```python
 from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
-from lx_dtypes.validation import validate_contract
+from lx_dtypes.evaluation import validate_contract
 
-result = validate_contract(StudySetupDefinition, {"schema_version": "1.0"})
+result = validate_contract(
+    StudySetupDefinition, {"schema_version": "1.0"}, language="en"
+)
 for issue in result.report.issues:
     print(issue.code, issue.path, issue.message)
+# contract.missing ('definition_id',) A required field is missing.
+# contract.missing ('definition_version',) A required field is missing.
 
 # result.value contains the typed model only when the contract is valid.
 ```
+
+Validation messages are German by default; pass `language="en"` for English.
+Issue codes and paths do not depend on the language. See
+[message language](docs/guides/cross-layer-validation.md#advisory-validation-during-data-capture).
 
 For ledger data, `assess_examination(knowledge_base, payload,
 template_name="...")` checks terminology provenance and applies the selected

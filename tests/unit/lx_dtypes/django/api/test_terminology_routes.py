@@ -26,7 +26,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import clear_url_caches, path
 from ninja import NinjaAPI
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django.fixtures import (
+    SettingsWrapper,  # pyright: ignore[reportAttributeAccessIssue]
+)
 
 from lx_dtypes.django.api import terminology_routes
 from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
@@ -36,7 +38,6 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
 from lx_dtypes.terminology import terminology as legacy_routes
 from lx_dtypes.terminology import terminology_loader as central
 from lx_dtypes.terminology import terminology_service as service_module
-from lx_dtypes.terminology.lookup_tracker import consume_runtime_lookup_trackers
 from lx_dtypes.terminology.terminology_service import (
     TerminologyError,
     TerminologyService,
@@ -52,11 +53,9 @@ def isolated_terminology(
     settings.TERMINOLOGY_ROOT = tmp_path / "terminology"
     central.get_terminology_service.cache_clear()
     clear_knowledge_base_resolver_caches()
-    consume_runtime_lookup_trackers()
     try:
         yield
     finally:
-        consume_runtime_lookup_trackers()
         clear_knowledge_base_resolver_caches()
         central.get_terminology_service.cache_clear()
 
@@ -359,6 +358,8 @@ def test_list_terminology_bundles_reports_no_active_selection(
             "module_name": "published_terminology",
             "version": "2026.04.30",
             "medical_field": "gastroenterology",
+            "package_kind": "terminology",
+            "package_kind_source": "migrated",
             "is_active": False,
         }
     ]
@@ -404,7 +405,17 @@ def test_list_terminology_bundles_does_not_expose_storage_source(
 
     assert response.status_code == 200
     bundle = response.json()["bundles"][0]
-    assert set(bundle) == {"module_name", "version", "medical_field", "is_active"}
+    assert set(bundle) == {
+        "module_name",
+        "version",
+        "medical_field",
+        "package_kind",
+        "package_kind_source",
+        "is_active",
+    }
+    # Remote sources are never fetched for a listing, so nothing is migrated.
+    assert bundle["package_kind"] is None
+    assert bundle["package_kind_source"] is None
     assert source_url.encode() not in response.content
     assert str(registry_path).encode() not in response.content
 
@@ -434,6 +445,8 @@ def test_select_terminology_bundle_sets_active_runtime_selection(
         "module_name": "published_terminology",
         "version": "2026.04.30",
         "medical_field": "gastroenterology",
+        "package_kind": "terminology",
+        "package_kind_source": "migrated",
         "is_active": True,
     }
     assert payload["counts"]["unit"] == 1
@@ -582,6 +595,8 @@ def test_import_terminology_bundle_zip_registers_without_changing_active_selecti
         "module_name": "published_terminology",
         "version": "2026.05.04",
         "medical_field": "gastroenterology",
+        "package_kind": "terminology",
+        "package_kind_source": "migrated",
         "is_active": False,
     }
     assert payload["revision"] == _registry_revision(service.registry_path)
@@ -956,3 +971,101 @@ def test_registry_identity_must_match_its_artifact(
         central.load_module_kb("published_terminology", version="2026.05.01")
     assert error.value.status == 409
     assert terminology_service.active_identity() is None
+
+
+def test_report_template_catalog_discovers_versions_without_activation(
+    terminology_api: TerminologyApi,
+) -> None:
+    from tests.paths import PACKAGE_ROOT
+
+    service = terminology_api.service
+    _write_registry(service.registry_path.parent, active=True)
+    registry = json.loads(service.registry_path.read_text())
+    registry["modules"]["report_template_examples"] = {
+        "0.1.1": {"input_dirs": [str(PACKAGE_ROOT / "data")]},
+        "unavailable-version": {"input_dirs": [str(PACKAGE_ROOT / "data")]},
+    }
+    service.registry_path.write_text(json.dumps(registry))
+    before = service.registry_path.read_bytes()
+
+    response = terminology_api.client.get(
+        "/base_api/terminology/report-templates?examination=colonoscopy", secure=True
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["revision"] == _registry_revision(service.registry_path)
+    bundles = {(b["module_name"], b["version"]): b for b in payload["bundles"]}
+    reporting = bundles[("report_template_examples", "0.1.1")]
+    assert reporting["is_active"] is False
+    assert reporting["error"] is None
+    assert {t["name"] for t in reporting["templates"]} >= {"colonoscopy_training_basic"}
+    assert all(t["examination"] == "colonoscopy" for t in reporting["templates"])
+    assert all(t["version"] for t in reporting["templates"])
+    concept_only = bundles[("published_terminology", "2026.04.30")]
+    assert concept_only["templates"] == []
+    assert concept_only["error"] is None
+    broken = bundles[("report_template_examples", "unavailable-version")]
+    assert broken["templates"] == []
+    assert broken["error"]
+    assert str(PACKAGE_ROOT) not in json.dumps(payload)
+    assert service.registry_path.read_bytes() == before
+
+
+def test_report_template_catalog_filters_unpublished_templates(
+    terminology_api: TerminologyApi,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.paths import PACKAGE_ROOT
+
+    service = terminology_api.service
+    service.register_local(
+        "report_template_examples", "0.1.1", input_dirs=[PACKAGE_ROOT / "data"]
+    )
+    monkeypatch.setattr(
+        KnowledgeBase,
+        "get_report_template_lifecycle_status",
+        lambda self, name: "draft",
+    )
+
+    response = terminology_api.client.get(
+        "/base_api/terminology/report-templates", secure=True
+    )
+
+    assert response.status_code == 200
+    assert response.json()["bundles"][0]["templates"] == []
+    assert response.json()["bundles"][0]["error"] is None
+
+
+def test_report_template_catalog_rejects_readiness_blocked_templates(
+    terminology_api: TerminologyApi,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lx_dtypes.models.interface.ReportTemplateValidator import (
+        ReportTemplateValidator,
+    )
+    from tests.paths import PACKAGE_ROOT
+
+    service = terminology_api.service
+    service.register_local(
+        "report_template_examples", "0.1.1", input_dirs=[PACKAGE_ROOT / "data"]
+    )
+    original = ReportTemplateValidator.validate_and_compile
+
+    def blocked(
+        self: ReportTemplateValidator, name: str, *, mode: Any
+    ) -> dict[str, Any]:
+        assert mode == "production"
+        compiled = original(self, name, mode=mode)
+        compiled["summary"] = compiled["summary"].model_copy(
+            update={"can_publish": False}
+        )
+        return compiled
+
+    monkeypatch.setattr(ReportTemplateValidator, "validate_and_compile", blocked)
+    response = terminology_api.client.get(
+        "/base_api/terminology/report-templates", secure=True
+    )
+    assert response.status_code == 200
+    assert response.json()["bundles"][0]["templates"] == []
+    assert response.json()["bundles"][0]["error"] is None

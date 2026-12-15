@@ -1704,3 +1704,51 @@ def test_advanced_endoscopy_templates_emit_authoritative_concept_coverage(
     assert len(coverage.concepts) == 5
     assert {item.validation_status for item in coverage.concepts} == {"present"}
     assert all(item.guideline_citations for item in coverage.concepts)
+
+
+@pytest.mark.parametrize("separate_templates", [False, True])
+def test_admissibility_combines_repeated_findings_without_leaking_permissions(
+    separate_templates: bool,
+) -> None:
+    from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
+
+    sections = {
+        name: {
+            "name": name,
+            "position": position,
+            "findings": [
+                {"finding": "polyp", "classifications": [{"classification": name}]}
+            ],
+        }
+        for position, name in enumerate(("size", "shape"))
+    }
+    groups = (
+        {"first": ["size"], "second": ["shape"]}
+        if separate_templates
+        else {"first": list(sections)}
+    )
+    kb = KnowledgeBase.model_validate(
+        {
+            "config": {"name": "example", "version": "1.0.0"},
+            "report_template_section": sections,
+            "report_template": {
+                name: {"name": name, "examination": "exam", "report_sections": names}
+                for name, names in groups.items()
+            },
+        }
+    )
+    exam = _build_p_examination(
+        [
+            {
+                "finding": "polyp",
+                "classifications": [{"classification": name} for name in sections],
+            }
+        ],
+        examination="exam",
+    )
+    kb.assert_examination_admissibility(
+        exam, template_name=None if separate_templates else "first"
+    )
+    if separate_templates:
+        with pytest.raises(SemanticAdmissibilityError, match="shape"):
+            kb.assert_examination_admissibility(exam, template_name="first")

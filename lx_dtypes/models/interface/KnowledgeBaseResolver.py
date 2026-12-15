@@ -1,8 +1,28 @@
+"""Resolve, load, and cache knowledge bases by ``module@version`` identity.
+
+Two resolution modes exist:
+
+* **Registry-backed**: when a registry is explicitly configured (see
+  :mod:`lx_dtypes.models.interface.registry_location`: Django
+  ``LX_DTYPES_KB_REGISTRY``, Django ``TERMINOLOGY_ROOT``, then the
+  ``LX_DTYPES_KB_REGISTRY`` environment variable), every load must name an
+  exact version and the registry maps ``(module, version)`` to input
+  directories or a verified packaged provider. Without explicit configuration,
+  versioned loads read the per-user default registry if it has been provisioned,
+  the same file ``TerminologyService`` uses.
+* **Unversioned development loads**: without explicit configuration, a load
+  without a version reads from explicit ``input_dirs`` or the packaged data root.
+
+Resolved identities are checked against the loaded module configuration so a
+misconfigured registry fails instead of serving different terminology.
+"""
+
 from __future__ import annotations
 
 import json
-import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -10,9 +30,11 @@ from typing import TYPE_CHECKING, Any
 
 from lx_dtypes.knowledge_bases import (
     BUILTIN_KNOWLEDGE_BASE_PROVIDER,
+    RELEASE_GUIDE,
     PackagedKnowledgeBaseIntegrityError,
     PackagedKnowledgeBaseResourceError,
     get_packaged_knowledge_base,
+    registered_digest_remediation,
 )
 from lx_dtypes.models.interface.data_roots import (
     default_data_roots,
@@ -22,6 +44,10 @@ from lx_dtypes.models.interface.DataLoader import (
     AmbiguousModuleConfigError,
     DataLoader,
     ModuleConfigNotFoundError,
+)
+from lx_dtypes.models.interface.registry_location import (
+    default_registry_path,
+    explicit_registry_path,
 )
 from lx_dtypes.models.interface.remote_data_roots import (
     RemoteDataRootError,
@@ -68,21 +94,23 @@ def _default_input_dirs() -> tuple[Path, ...]:
 
 
 def _get_registry_path() -> Path | None:
-    from django.core.exceptions import ImproperlyConfigured
+    """Return the explicitly configured registry, shared with the service."""
+    return explicit_registry_path()
 
-    configured_path = ""
-    try:
-        from django.conf import settings
 
-        configured_path = str(getattr(settings, "LX_DTYPES_KB_REGISTRY", "")).strip()
-    except ImproperlyConfigured:
-        configured_path = ""
+def _versioned_registry_path() -> Path | None:
+    """Return the registry used for exact ``module@version`` lookups.
 
-    if not configured_path:
-        configured_path = os.getenv("LX_DTYPES_KB_REGISTRY", "").strip()
-    if not configured_path:
-        return None
-    return Path(configured_path).expanduser().resolve()
+    Explicit configuration wins. Otherwise the per-user default registry that
+    ``hydrate_shipped_terminology()`` and ``TerminologyService`` use is read
+    when it already exists, so both APIs see the same provisioned releases.
+    Nothing is created here.
+    """
+    explicit = explicit_registry_path()
+    if explicit is not None:
+        return explicit
+    default = default_registry_path()
+    return default if default.is_file() else None
 
 
 def _resolve_provider_source(
@@ -109,7 +137,8 @@ def _resolve_provider_source(
         raise KnowledgeBaseVersionConflictError(
             "Registered knowledge-base digest conflicts with the installed provider "
             f"for {module_name}@{version}: expected {expected_digest}, installed "
-            f"{descriptor.content_sha256}."
+            f"{descriptor.content_sha256}.\n"
+            + registered_digest_remediation(module_name, version)
         )
     try:
         return str(descriptor.installed_data_root())
@@ -219,7 +248,7 @@ def resolve_registry_entry_inputs(
 
 
 def _load_registry() -> dict[tuple[str, str], tuple[str, ...]]:
-    registry_path = _get_registry_path()
+    registry_path = _versioned_registry_path()
     if registry_path is None:
         return {}
     if not registry_path.exists():
@@ -247,6 +276,8 @@ def _load_registry_payload_cached(
     content_sha256: str,
     payload_bytes: bytes,
 ) -> dict[tuple[str, str], tuple[str, ...]]:
+    # The digest is only part of the lru_cache key: editing the registry file
+    # changes the digest and forces a re-parse even though the path is equal.
     del content_sha256
     try:
         raw_payload = json.loads(
@@ -308,12 +339,34 @@ def resolve_versioned_input_dirs(
     module_name: str,
     version: str,
 ) -> tuple[Path, ...]:
+    """Look up the input directories registered for ``module_name@version``.
+
+    Remote data roots in the registry are materialized to local paths.
+
+    Raises:
+        KnowledgeBaseVersionNotFoundError: If the registry has no such entry.
+        KnowledgeBaseRegistryError: If the registry is missing or malformed.
+    """
     registry = _load_registry()
     resolved = registry.get((module_name, version))
     if resolved is None:
+        available = sorted(
+            registered_version
+            for registered_module, registered_version in registry
+            if registered_module == module_name
+        )
+        available_text = (
+            "Registered versions of this module: " + ", ".join(available) + "."
+            if available
+            else "The registry has no version of this module."
+        )
         raise KnowledgeBaseVersionNotFoundError(
             "Knowledge-base version not provisioned locally for "
-            f"module '{module_name}' and version '{version}'."
+            f"module '{module_name}' and version '{version}'. {available_text}\n"
+            "Register the exact release, for example with `lx-dtypes-kb-registry "
+            f"add <registry.json> --module {module_name} --version {version} "
+            "--input-dir <release-root>`, or `lx-dtypes-kb-registry bootstrap` for "
+            f"packaged releases. See {RELEASE_GUIDE}."
         )
     return tuple(
         resolve_remote_data_root(path, module_name=module_name)
@@ -329,6 +382,9 @@ def _resolve_input_dirs_for_identity(
     version: str | None,
     input_dirs: Sequence[Path] | None,
 ) -> tuple[Path, ...]:
+    # Unversioned loads are a development convenience. Once a registry is
+    # configured, an exact identity is mandatory so hosts cannot silently load
+    # a different terminology version than the one they recorded.
     if version is None:
         if input_dirs is not None:
             return tuple(input_dirs)
@@ -344,12 +400,17 @@ def _resolve_input_dirs_for_identity(
         _validate_resolved_identity(module_name, version, resolved_input_dirs)
         return resolved_input_dirs
 
-    if _get_registry_path() is not None:
+    # Versioned loads never fall back to the packaged data root: the version
+    # must be provisioned explicitly so deployments are reproducible.
+    if _versioned_registry_path() is not None:
         resolved_input_dirs = resolve_versioned_input_dirs(module_name, version)
     else:
         raise KnowledgeBaseRegistryError(
-            "Versioned knowledge-base resolution requires LX_DTYPES_KB_REGISTRY "
-            "or explicit input_dirs; packaged data roots are not an implicit runtime fallback."
+            "Versioned knowledge-base resolution requires a registry or explicit "
+            "input_dirs; packaged data roots are not an implicit runtime fallback. "
+            "Configure LX_DTYPES_KB_REGISTRY or TERMINOLOGY_ROOT, or provision the "
+            f"default registry at {default_registry_path()} with "
+            "hydrate_shipped_terminology()."
         )
     _validate_resolved_identity(module_name, version, resolved_input_dirs)
     return resolved_input_dirs
@@ -368,8 +429,41 @@ def _validate_resolved_identity(
         raise KnowledgeBaseVersionConflictError(
             "Resolved knowledge-base artifact identity "
             f"'{module_config.name}@{module_config.version}' conflicts with "
-            f"requested identity '{module_name}@{version}'."
+            f"requested identity '{module_name}@{version}'.\n"
+            f"The input directories {[str(path) for path in input_dirs]} contain "
+            f"config.yaml declaring version '{module_config.version}' "
+            f"(source: {module_config.source_file}). Point the registry entry or "
+            f"input_dirs at the directory of the '{module_name}@{version}' release. "
+            "If that config.yaml was edited to bump its version, also retain the "
+            "previous release and update the catalog; see "
+            f"{RELEASE_GUIDE}."
         )
+
+
+_discovered_roots: ContextVar[dict[tuple[str, ...], DataLoader] | None] = ContextVar(
+    "_discovered_roots", default=None
+)
+
+
+@contextmanager
+def reuse_knowledge_base_config_discovery() -> Iterator[None]:
+    """Share discovered configs within one batch of knowledge-base loads."""
+    token = _discovered_roots.set({})
+    try:
+        yield
+    finally:
+        _discovered_roots.reset(token)
+
+
+def _discover_configs(input_dir_strings: tuple[str, ...]) -> DataLoader:
+    discovered = _discovered_roots.get()
+    if discovered is not None and input_dir_strings in discovered:
+        return discovered[input_dir_strings]
+    loader = DataLoader(input_dirs=[Path(path) for path in input_dir_strings])
+    loader.load_module_configs()
+    if discovered is not None:
+        discovered[input_dir_strings] = loader
+    return loader
 
 
 @lru_cache(maxsize=64)
@@ -377,9 +471,7 @@ def _load_module_config_cached(
     module_name: str,
     input_dir_strings: tuple[str, ...],
 ) -> KnowledgeBaseConfig:
-    loader = DataLoader(input_dirs=[Path(path) for path in input_dir_strings])
-    loader.load_module_configs()
-    return loader.get_initialized_config(module_name)
+    return _discover_configs(input_dir_strings).get_initialized_config(module_name)
 
 
 @lru_cache(maxsize=64)
@@ -387,9 +479,26 @@ def _load_knowledge_base_cached(
     module_name: str,
     input_dir_strings: tuple[str, ...],
 ) -> Any:
-    loader = DataLoader(input_dirs=[Path(path) for path in input_dir_strings])
-    loader.load_module_configs()
-    return loader.load_knowledge_base(module_name)
+    loader = _discover_configs(input_dir_strings)
+    kb = loader.load_knowledge_base(module_name)
+    # Runtime loads fail closed; draft previews and package linting load through
+    # DataLoader directly and keep their source-located readiness diagnostics.
+    unresolved = kb.unresolved_template_validator_references()
+    if unresolved:
+        raise ValueError(
+            "Published report template validators must resolve within the package "
+            "and its dependency closure: "
+            + "; ".join(
+                f"template '{template}' references missing {model} '{name}'"
+                for template, model, name in unresolved
+            )
+            + ".\nDefine each missing validator in this package or in a module "
+            "listed in its `depends_on`, correct the name, or keep the template in "
+            "draft lifecycle status until its validators exist. Run "
+            "`uv run python scripts/lint_kb_yaml.py --config <package>/config.yaml` "
+            "to see source locations."
+        )
+    return kb
 
 
 def load_module_config(
@@ -398,6 +507,23 @@ def load_module_config(
     version: str | None = None,
     input_dirs: Sequence[Path] | None = None,
 ) -> KnowledgeBaseConfig:
+    """Load the module configuration of a knowledge base.
+
+    Args:
+        module_name: Knowledge-base module name.
+        version: Exact module version. Required when a registry is configured.
+        input_dirs: Explicit data directories that override registry lookup.
+
+    Returns:
+        The initialized module configuration. Results are cached per resolved
+        input directories.
+
+    Raises:
+        KnowledgeBaseIdentityRequiredError: If a registry is configured and no
+            version was given.
+        KnowledgeBaseVersionConflictError: If the resolved artifact reports a
+            different ``module@version`` than requested.
+    """
     resolved_input_dirs = _resolve_input_dirs_for_identity(
         module_name,
         version=version,
@@ -415,6 +541,11 @@ def get_knowledge_base_identity(
     version: str | None = None,
     input_dirs: Sequence[Path] | None = None,
 ) -> tuple[str, str]:
+    """Return the resolved ``(module_name, version)`` of a knowledge base.
+
+    Accepts the same arguments and raises the same errors as
+    :func:`load_module_config`.
+    """
     module_config = load_module_config(
         module_name,
         version=version,
@@ -429,6 +560,26 @@ def load_knowledge_base(
     version: str | None = None,
     input_dirs: Sequence[Path] | None = None,
 ) -> Any:
+    """Load a knowledge base with its dependency closure.
+
+    Args:
+        module_name: Knowledge-base module name.
+        version: Exact module version. Required when a registry is configured.
+        input_dirs: Explicit data directories that override registry lookup.
+
+    Returns:
+        The loaded :class:`~lx_dtypes.models.interface.KnowledgeBase.KnowledgeBase`.
+        Results are cached per resolved input directories; call
+        :func:`clear_knowledge_base_resolver_caches` after changing the data.
+
+    Raises:
+        KnowledgeBaseIdentityRequiredError: If a registry is configured and no
+            version was given.
+        KnowledgeBaseVersionConflictError: If the resolved artifact reports a
+            different identity than requested.
+        ValueError: If a published report template references a validator that
+            does not exist within the package and its dependencies.
+    """
     resolved_input_dirs = _resolve_input_dirs_for_identity(
         module_name,
         version=version,
@@ -441,6 +592,7 @@ def load_knowledge_base(
 
 
 def clear_knowledge_base_resolver_caches() -> None:
+    """Clear cached registries, module configurations, and knowledge bases."""
     _load_registry_payload_cached.cache_clear()
     _load_module_config_cached.cache_clear()
     _load_knowledge_base_cached.cache_clear()

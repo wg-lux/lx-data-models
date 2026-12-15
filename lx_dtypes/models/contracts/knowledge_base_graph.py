@@ -4,14 +4,12 @@ import hashlib
 import json
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol, TypedDict, cast
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, TypeAdapter, model_validator
 from pydantic_core import to_jsonable_python
 
-from lx_dtypes.models.knowledge_base.report_template.ReportTemplateDataDict import (
-    ReportVerbosity,
-)
+from lx_dtypes.models.model import DtypesModel, FrozenContractModel
 
 from .core_concepts import (
     ClassificationChoiceCore,
@@ -26,6 +24,7 @@ from .core_concepts import (
 )
 from .json_types import JsonObject
 from .knowledge_base import KnowledgeBaseIdentity
+from .reporting_types import ReportVerbosity
 
 KNOWLEDGE_BASE_GRAPH_CONTRACT_VERSION: Literal["knowledge_base_graph_v1"] = (
     "knowledge_base_graph_v1"
@@ -65,31 +64,44 @@ type GraphRelationship = Literal[
 ]
 
 
-class KnowledgeBaseGraphNodeRef(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
+class KnowledgeBaseGraphNodeRef(FrozenContractModel):
     kind: GraphNodeKind
     name: str = Field(min_length=1)
 
 
-class KnowledgeBaseGraphEdge(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
+class KnowledgeBaseGraphEdge(FrozenContractModel):
     source: KnowledgeBaseGraphNodeRef
     relationship: GraphRelationship
     target: KnowledgeBaseGraphNodeRef
 
 
-class ReportTemplateGraphProjection(BaseModel):
+class _ClassificationReference(TypedDict):
+    classification: str
+
+
+class _FindingReference(TypedDict):
+    finding: str
+    classifications: list[_ClassificationReference]
+
+
+_section_findings = TypeAdapter(list[_FindingReference])
+
+
+class ReportTemplateGraphProjection(DtypesModel):
     """Frontend-stable envelope for a compiled, published report template."""
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str = Field(min_length=1)
     name_de: str | None = None
     name_en: str | None = None
     description: str | None = None
     version: str = Field(min_length=1)
+    template_hash: str | None = Field(
+        default=None,
+        pattern=r"^sha256:[0-9a-f]{64}$",
+        exclude_if=lambda value: value is None,
+    )
     examination: str = Field(min_length=1)
     verbosity_options: list[ReportVerbosity] = Field(
         default_factory=lambda: ["standard"]
@@ -104,8 +116,8 @@ class ReportTemplateGraphProjection(BaseModel):
     issues: list[JsonObject] = Field(default_factory=list)
 
 
-class KnowledgeBaseGraphSnapshot(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+class KnowledgeBaseGraphSnapshot(DtypesModel):
+    model_config = ConfigDict(frozen=True)
 
     contract_version: Literal["knowledge_base_graph_v1"] = (
         KNOWLEDGE_BASE_GRAPH_CONTRACT_VERSION
@@ -131,8 +143,8 @@ class KnowledgeBaseGraphSnapshot(BaseModel):
         return self
 
 
-class ExaminationReportingContext(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+class ExaminationReportingContext(DtypesModel):
+    model_config = ConfigDict(frozen=True)
 
     contract_version: Literal["knowledge_base_graph_v1"] = (
         KNOWLEDGE_BASE_GRAPH_CONTRACT_VERSION
@@ -272,6 +284,21 @@ class KnowledgeBaseGraphResolver:
         for template in self._snapshot.report_templates:
             self._templates.setdefault(template.examination, []).append(template)
 
+    def indications_for_examination(
+        self, examination_name: str
+    ) -> list[IndicationCore]:
+        """Return declared indications by name; unknown examinations raise KeyError.
+
+        Results are isolated copies, independent of template section placement.
+        """
+        examination = self._examinations[examination_name]
+        return [
+            cast(IndicationCore, self._records["indication"][name]).model_copy(
+                deep=True
+            )
+            for name in sorted(examination.indications)
+        ]
+
     def reporting_context(self, examination_name: str) -> ExaminationReportingContext:
         snapshot = self._snapshot
         source = snapshot.concepts
@@ -286,6 +313,18 @@ class KnowledgeBaseGraphResolver:
         selected["examination_type"].update(examination.examination_types)
         selected["finding"].update(examination.findings)
         selected["indication"].update(examination.indications)
+
+        templates = self._templates.get(examination_name, [])
+        for template in templates:
+            for section in template.report_sections:
+                for reference in _section_findings.validate_python(
+                    section.get("findings", [])
+                ):
+                    selected["finding"].add(reference["finding"])
+                    selected["classification"].update(
+                        entry["classification"]
+                        for entry in reference["classifications"]
+                    )
 
         records = self._records
 
@@ -355,7 +394,6 @@ class KnowledgeBaseGraphResolver:
                 },
             }
         )
-        templates = self._templates.get(examination_name, [])
         included_nodes = {
             (cast(GraphNodeKind, collection_name), record.name)
             for collection_name in _concept_collection_names()
@@ -393,7 +431,11 @@ def _published_report_templates(
         payload = _strip_runtime_metadata(
             to_jsonable_python(kb.export_report_template(template_name))
         )
-        templates.append(ReportTemplateGraphProjection.model_validate(payload))
+        projection = ReportTemplateGraphProjection.model_validate(payload)
+        content = projection.model_dump(mode="json", exclude={"template_hash"})
+        templates.append(
+            projection.model_copy(update={"template_hash": _content_hash(content)})
+        )
     return templates
 
 

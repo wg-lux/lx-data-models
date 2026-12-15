@@ -17,6 +17,7 @@ from lx_dtypes.knowledge_bases import (
     get_packaged_knowledge_base,
 )
 from lx_dtypes.models.contracts.core_concepts import CoreConceptCollection
+from lx_dtypes.models.contracts.json_types import JsonObject
 from lx_dtypes.models.contracts.knowledge_base import KnowledgeBaseIdentity
 from lx_dtypes.models.contracts.knowledge_base_graph import (
     ExaminationReportingContext,
@@ -26,14 +27,6 @@ from lx_dtypes.models.contracts.knowledge_base_graph import (
     build_knowledge_base_graph_snapshot,
 )
 from lx_dtypes.models.interface.DataLoader import DataLoader
-from lx_dtypes.terminology.lookup_tracker import consume_runtime_lookup_trackers
-
-
-@pytest.fixture(autouse=True)
-def _isolate_runtime_lookup_tracker() -> Any:
-    consume_runtime_lookup_trackers()
-    yield
-    consume_runtime_lookup_trackers()
 
 
 def _core_concepts() -> dict[str, Any]:
@@ -238,6 +231,29 @@ def test_snapshot_rejects_corrupted_projection(corruption: str) -> None:
         KnowledgeBaseGraphSnapshot.model_validate(payload)
 
 
+def test_template_digest_changes_with_compiled_content_at_the_same_version() -> None:
+    class RevisedTemplateKb(_GraphKb):
+        def export_report_template(self, name: str) -> JsonObject:
+            payload = super().export_report_template(name)
+            payload["description"] = "Revised template content"
+            return payload
+
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module="demo_graph", knowledge_base_version="1.2.3"
+    )
+    original = build_knowledge_base_graph_snapshot(_GraphKb(), identity=identity)
+    repeated = build_knowledge_base_graph_snapshot(_GraphKb(), identity=identity)
+    revised = build_knowledge_base_graph_snapshot(
+        RevisedTemplateKb(), identity=identity
+    )
+
+    first = original.report_templates[0]
+    assert first.template_hash
+    assert repeated.report_templates[0].template_hash == first.template_hash
+    assert revised.report_templates[0].version == first.version
+    assert revised.report_templates[0].template_hash != first.template_hash
+
+
 def test_context_checks_identity_and_detects_nested_snapshot_mutation() -> None:
     snapshot = build_knowledge_base_graph_snapshot(
         _GraphKb(),
@@ -381,6 +397,32 @@ def test_packaged_reporting_bundle_builds_versioned_graph_snapshot(
     } == expected_templates
 
 
+def test_coloreg_template_findings_include_localized_capture_concepts() -> None:
+    kb = DataLoader().load_knowledge_base("coloreg")
+    snapshot = build_knowledge_base_graph_snapshot(
+        kb, identity=kb.config.knowledge_base_identity
+    )
+    context = build_examination_reporting_context(
+        snapshot, examination_name="colonoscopy"
+    )
+    concepts = context.concepts
+    findings = {record.name: record for record in concepts.finding}
+    assert findings["coloreg_polyp_resection"].name_de == "Polypenresektion"
+    assert findings["coloreg_polyp_follow_up"].name_de == "Resektionsnachsorge"
+    for finding_name in ("coloreg_polyp_resection", "coloreg_polyp_follow_up"):
+        finding = findings[finding_name]
+        for names, records in (
+            (finding.classifications, concepts.classification),
+            (finding.interventions, concepts.intervention),
+        ):
+            assert set(names) <= {record.name for record in records if record.name_de}
+    assert any(
+        item.name == "lesion_size_mm_value"
+        and item.name_de == "Läsionsgröße in Millimetern"
+        for item in concepts.classification_choice_descriptor
+    )
+
+
 def test_packaged_provider_registry_serves_full_dgvs_reporting_context(
     terminology_root: Path,
 ) -> None:
@@ -424,6 +466,7 @@ def test_packaged_provider_registry_serves_full_dgvs_reporting_context(
     assert [template["name"] for template in payload["report_templates"]] == [
         "colonoscopy_training_basic",
     ]
+    assert payload["report_templates"][0]["template_hash"].startswith("sha256:")
 
 
 def test_reporting_context_is_a_closed_examination_projection() -> None:
@@ -491,8 +534,10 @@ def test_graph_and_reporting_context_endpoints_use_exact_identity(
     )
 
 
+@pytest.mark.parametrize("suffix", ["reporting-context", "indications"])
 def test_reporting_context_endpoint_rejects_unknown_examination(
     monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
 ) -> None:
     monkeypatch.setattr(
         api_main,
@@ -501,8 +546,7 @@ def test_reporting_context_endpoint_rejects_unknown_examination(
     )
 
     response = Client().get(
-        "/base_api/knowledge-bases/demo_graph/1.2.3/examinations/"
-        "unknown/reporting-context",
+        f"/base_api/knowledge-bases/demo_graph/1.2.3/examinations/unknown/{suffix}",
         secure=True,
     )
 
@@ -510,8 +554,10 @@ def test_reporting_context_endpoint_rejects_unknown_examination(
     assert "unknown" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("suffix", ["graph", "examinations/gastroscopy/indications"])
 def test_graph_api_does_not_echo_invalid_concept_content(
     monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
 ) -> None:
     class InvalidGraphKb(_GraphKb):
         def export_core_concepts(self) -> dict[str, Any]:
@@ -523,7 +569,62 @@ def test_graph_api_does_not_echo_invalid_concept_content(
         api_main, "resolve_module_kb", lambda *args, **kwargs: InvalidGraphKb()
     )
     response = Client().get(
-        "/base_api/knowledge-bases/demo_graph/1.2.3/graph", secure=True
+        f"/base_api/knowledge-bases/demo_graph/1.2.3/{suffix}", secure=True
     )
     assert response.status_code == 409
     assert b"untrusted-content-marker" not in response.content
+
+
+@pytest.mark.parametrize("has_indications", [True, False])
+def test_direct_indications_are_versioned_and_examination_scoped(
+    monkeypatch: pytest.MonkeyPatch, has_indications: bool
+) -> None:
+    class IndicationsKb(_GraphKb):
+        def export_core_concepts(self) -> dict[str, Any]:
+            payload = _core_concepts()
+            payload["indication"].append({"name": "unrelated"})
+            payload["indication"][0].update(
+                name_de="Vorsorge", classifications=["lesion_size"]
+            )
+            if not has_indications:
+                payload["examination"][0]["indications"] = []
+            return payload
+
+    captured: list[tuple[str, str | None]] = []
+
+    def load(module_name: str, *, version: str | None = None) -> IndicationsKb:
+        captured.append((module_name, version))
+        return IndicationsKb()
+
+    monkeypatch.setattr(api_main, "resolve_module_kb", load)
+    response = Client().get(
+        "/base_api/knowledge-bases/demo_graph/1.2.3/examinations/gastroscopy/indications",
+        secure=True,
+    )
+    assert response.status_code == 200
+    assert captured == [("demo_graph", "1.2.3")]
+    assert [item["name"] for item in response.json()] == (
+        ["screening"] if has_indications else []
+    )
+    if has_indications:
+        assert response.json()[0]["name_de"] == "Vorsorge"
+        assert response.json()[0]["classifications"] == ["lesion_size"]
+        assert response.json()[0]["id"] is None
+
+
+def test_direct_indication_results_do_not_mutate_resolver() -> None:
+    resolver = KnowledgeBaseGraphResolver(
+        build_knowledge_base_graph_snapshot(
+            _GraphKb(),
+            identity=KnowledgeBaseIdentity(
+                knowledge_base_module="demo_graph", knowledge_base_version="1.2.3"
+            ),
+        )
+    )
+    indications = resolver.indications_for_examination("gastroscopy")
+    indications[0].indication_types.clear()
+    assert resolver.indications_for_examination("gastroscopy")[0].indication_types == [
+        "preventive"
+    ]
+    with pytest.raises(KeyError):
+        resolver.indications_for_examination("unknown")
