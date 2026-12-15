@@ -21,6 +21,7 @@ from lx_dtypes.knowledge_bases import (
     get_packaged_knowledge_base,
     list_packaged_knowledge_bases,
 )
+from lx_dtypes.models.interface.data_roots import PACKAGE_CATEGORIES
 from lx_dtypes.models.interface.registry_location import explicit_registry_path
 from lx_dtypes.models.interface.remote_data_roots import (
     _atomic_write_file,
@@ -352,10 +353,7 @@ def _is_hydrated_entry(
         # today's wheel digest. Full identity/content validation follows below.
         expected_root = (tree / original.resource_root).parent
         expected_roots = {str(expected_root)}
-        if expected_root in {
-            tree / "data" / "terminology",
-            tree / "data" / "report_templates",
-        }:
+        if expected_root in {tree / "data" / name for name in PACKAGE_CATEGORIES}:
             expected_roots.add(str(tree / "data"))
         return (
             metadata.get("hydrated_from_sha256") == original.content_sha256

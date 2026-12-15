@@ -11,7 +11,7 @@ from lx_dtypes.models.contracts.table_import import (
 from lx_dtypes.models.knowledge_base.pydantic_main import KB_MODELS
 from lx_dtypes.utils.parser import camel_to_snake
 
-from .data_roots import package_data_root
+from .data_roots import DataCategory
 
 if TYPE_CHECKING:
     from .KnowledgeBase import KnowledgeBase
@@ -21,7 +21,7 @@ def load_table_import_vocabulary(
     knowledge_base: "KnowledgeBase | None" = None,
 ) -> TableImportVocabulary:
     """Expand authored labels only from the caller's selected knowledge base."""
-    path = package_data_root() / "vocabularies" / "table_import_vocabulary.yml"
+    path = DataCategory.TABLE_IMPORT.packaged_path()
     vocabulary = TableImportVocabulary.model_validate(
         yaml.safe_load(path.read_text(encoding="utf-8"))
     )

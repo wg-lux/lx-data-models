@@ -1,0 +1,32 @@
+name: endoreg_clinical_reference
+name_de: EndoReg klinische Referenzdaten
+description: Clinical application rows linked to canonical units and information sources.
+version: 1.0.0
+medical_field: gastroenterology
+package_kind: application_data
+modules: []
+depends_on:
+- lx_units
+- endoreg_information_sources
+data:
+  files:
+  - ./contraindication.yml
+  - ./date_value_distribution.yml
+  - ./disease.yml
+  - ./disease_classification.yml
+  - ./disease_classification_choice.yml
+  - ./event.yml
+  - ./examination_time.yml
+  - ./examination_time_type.yml
+  - ./lab_value.yml
+  - ./medication.yml
+  - ./medication_indication.yml
+  - ./medication_indication_type.yml
+  - ./medication_intake_time.yml
+  - ./medication_schedule.yml
+  - ./numeric_value_distribution.yml
+  - ./organ.yml
+  - ./patient_lab_sample_type.yml
+  - ./risk.yml
+  - ./risk_type.yml
+  - ./single_categorical_value_distribution.yml

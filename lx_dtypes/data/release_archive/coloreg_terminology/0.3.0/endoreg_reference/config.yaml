@@ -1,0 +1,14 @@
+name: endoreg_reference
+name_de: EndoReg Referenz
+description: Application reference records; clinical definitions are owned by terminology
+  dependencies.
+version: 2.0.0
+medical_field: gastroenterology
+modules: []
+depends_on:
+- lx_units
+- endoreg_information_sources
+data:
+  files:
+  - ./catalogues.yml
+package_kind: application_data

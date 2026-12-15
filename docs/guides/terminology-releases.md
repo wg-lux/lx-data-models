@@ -1,13 +1,34 @@
-# Terminology Releases
+# Data package releases
 
-This guide is for maintainers who change the terminology and report-template
-packages shipped in `lx_dtypes/data/`. It explains the release rule, the tool
-that applies it, and what each integrity error means.
+This guide covers terminology, application reference data and report templates
+shipped in `lx_dtypes/data/`. Each package has its own release history.
+**A published `module@version` never changes.** Even a typo fix in its YAML
+requires a new release so hosts can reload the exact content they used.
 
-The rule: **a published `module@version` never changes.** Hosts record the exact
-identity and content digest of the terminology they used, and they must be able
-to load those exact bytes again years later. Every change to published
-content, including a typo fix, ships as a new version.
+## Earlier package releases and their dependencies
+
+Read `release_archive/endoreg_reference/2.0.0/` as “everything needed to load
+`endoreg_reference@2.0.0`”. The outer folder names the release a host
+requests. Each inner folder contains a package with its own `config.yaml`.
+
+| Folder inside this bundle | Package version | Role |
+| --- | --- | --- |
+| `endoreg_reference/` | 2.0.0 | The requested application catalogue |
+| `lx_units/` | 0.1.0 | Units used by the catalogue |
+| `endoreg_information_sources/` | 1.0.0 | Information sources used by the catalogue |
+| `information_source_data/` | 0.1.0 | Dependency of the information sources package |
+
+The catalog points to the requested package. The loader searches this bundle
+for its dependencies, so a newer default cannot change an older installation’s
+results. A dependency may appear in several bundles. Each copy belongs to the
+release that needed it.
+
+For current packages, `depends_on` lists module names. For example,
+`endoreg_reference@3.0.0` names `endoreg_host`, `endoreg_annotations` and
+`endoreg_clinical_reference`. Its own digest covers its manifest. Each of the
+three packages has its own version and digest. When changing a dependency,
+review which consumers need their previous combination preserved and retain
+that combination before switching defaults.
 
 ## Concepts
 
@@ -17,12 +38,12 @@ content, including a typo fix, ships as a new version.
 | Default release | The catalog entry with `default: true`. One per module. It lives in the normal directory, for example `data/report_templates/coloreg/`. |
 | Retained release | An older release (`default: false`) that hosts may still have pinned. It is frozen. |
 | Catalog digest | `content_sha256` of a catalog entry: SHA-256 over the relative paths and bytes of every YAML file in the module directory. The loader checks it when it resolves a packaged release. |
-| Retained bundle | `data/terminology/versions/<module>/<version>/`: the retained module and copies of the dependency modules it was published with. |
+| Retained bundle | `data/release_archive/<module>/<version>/`: the retained module and copies of the dependency modules it was published with. |
 | Bundle pin | Digest of every YAML file in a retained bundle, stored in `tests/fixtures/lx_dtypes/retained_release_bundles.json`. It also protects the copied dependencies, which the catalog digest does not cover. |
 
 ## Workflow
 
-Start every terminology change by checking the catalog:
+Check the catalog before editing a package.
 
 ```bash
 uv run python scripts/kb_catalog.py status
@@ -48,7 +69,7 @@ uv run python scripts/kb_catalog.py new-version coloreg 0.4.0
 2. checks that the committed module bytes match the catalog digest and that the
    snapshot loads as the old version;
 3. copies the module and its dependencies to
-   `data/terminology/versions/coloreg/0.3.0/`;
+   `data/release_archive/coloreg/<previous-version>/`;
 4. sets `version` in the live `config.yaml` to the new version;
 5. updates the catalog: the new version becomes the default and the old one is
    retained;

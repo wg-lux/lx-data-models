@@ -122,10 +122,15 @@ def test_catalog_rejects_duplicates_and_dangling_relations():
 def test_optional_packages_have_closed_reference_graphs(
     module: str, count: int
 ) -> None:
-    root = Path(str(files("lx_dtypes").joinpath("data")))
     kb = DataLoader(
         input_dirs=[
-            root / "terminology" / module,
+            Path(
+                str(
+                    get_packaged_knowledge_base(
+                        module, "1.0.0"
+                    ).verified_resource_directory()
+                )
+            ),
             get_packaged_knowledge_base(
                 "endoreg_reference", "1.0.0"
             ).installed_data_root(),
@@ -195,8 +200,10 @@ def test_concrete_catalog_discriminator_is_validated_through_base_interface() ->
         _ = CatalogRecordBase().kind
 
 
-def _packaged_records(input_dir: Path) -> ReferenceCatalogPayload:
-    kb = DataLoader(input_dirs=[input_dir]).load_knowledge_base("endoreg_reference")
+def _packaged_records(
+    input_dir: Path, module: str = "endoreg_reference"
+) -> ReferenceCatalogPayload:
+    kb = DataLoader(input_dirs=[input_dir]).load_knowledge_base(module)
     return ReferenceCatalogPayload.model_validate(
         {
             "records": [
@@ -218,7 +225,7 @@ def test_reference_1_1_0_only_adds_resolved_gender_aliases() -> None:
     released = _packaged_records(
         get_packaged_knowledge_base("endoreg_reference", "1.0.0").installed_data_root()
     )
-    current = _packaged_records(root / "terminology/versions/endoreg_reference/1.1.0")
+    current = _packaged_records(root / "release_archive/endoreg_reference/1.1.0")
     added = [record for record in current.records if record not in released.records]
     assert all(record in current.records for record in released.records)
     assert added and all(isinstance(record, GenderAliasReference) for record in added)
@@ -301,11 +308,62 @@ def test_gender_alias_requires_gender_in_snapshot() -> None:
         )
 
 
+def test_split_preserves_all_records_and_limits_consumer_dependencies() -> None:
+    root = Path(str(files("lx_dtypes").joinpath("data")))
+    original = _packaged_records(root / "release_archive/endoreg_reference/2.0.0")
+    combined = _packaged_records(root)
+    assert {r.key: r for r in combined.records} == {r.key: r for r in original.records}
+    loader = DataLoader(input_dirs=[root])
+    for consumer, owner in [
+        ("coloreg", "endoreg_annotations"),
+        ("endoreg_green_endoscopy", "endoreg_host"),
+    ]:
+        catalogs = loader.load_knowledge_base(consumer).reference_catalog
+        assert set(catalogs) & {r.kind.value for r in original.records} == set(
+            loader.load_knowledge_base(owner).reference_catalog
+        )
+
+
+@pytest.mark.parametrize(
+    "module, version, count",
+    [
+        ("endoreg_host", "1.0.0", 43),
+        ("endoreg_annotations", "1.0.0", 66),
+        ("endoreg_clinical_reference", "1.0.0", 176),
+        ("endoreg_green_endoscopy", "1.1.0", 196),
+        ("endoreg_reference", "3.0.0", 285),
+    ],
+)
+def test_split_catalogues_resolve_independently(
+    module: str, version: str, count: int
+) -> None:
+    from lx_dtypes.models.contracts.package_snapshot import build_package_snapshot
+
+    root = get_packaged_knowledge_base(module, version).installed_data_root()
+    kb = DataLoader(input_dirs=[root]).load_knowledge_base(module)
+    payload = _packaged_records(root, module)
+    assert len(payload.records) == count
+    identity = KnowledgeBaseIdentity(
+        knowledge_base_module=module, knowledge_base_version=version
+    )
+    package = build_package_snapshot(kb) if kb.config.depends_on else None
+    ReferenceCatalogSnapshot(
+        identity=identity,
+        payload=payload,
+        clinical_package=package,
+        snapshot_id=ReferenceCatalogSnapshot.content_digest(
+            identity, payload, clinical_package=package
+        ),
+    )
+
+
 def test_dependency_catalog_snapshot_is_closed_and_pins_source_dates() -> None:
     from lx_dtypes.models.contracts.adapters import record_to_core_concept
     from lx_dtypes.models.contracts.package_snapshot import build_package_snapshot
 
-    root = Path(str(files("lx_dtypes").joinpath("data")))
+    root = get_packaged_knowledge_base(
+        "endoreg_reference", "2.0.0"
+    ).installed_data_root()
     kb = DataLoader(input_dirs=[root]).load_knowledge_base("endoreg_reference")
     payload = _packaged_records(root)
     identity = KnowledgeBaseIdentity(

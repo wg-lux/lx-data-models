@@ -5,7 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.9.0] - Unreleased
+## [0.9.1] - Unreleased
+
+### Upgrade notes
+
+- Host catalogues moved from `data/terminology/` to `data/reference_data/`.
+  Retained bundles moved from `data/terminology/versions/` or `data/versions/` to `data/release_archive/`.
+  Study setup documents moved from `data/study_metadata/` to `data/studies/`.
+- `endoreg_reference@3.0.0` loads the same 285 application rows from
+  `endoreg_host`, `endoreg_annotations` and `endoreg_clinical_reference`, each
+  at 1.0.0. Green Endoscopy 1.1.0 requests only host rows and units.
+  The original reference 2.0.0 and Green Endoscopy 1.0.0 bundles remain available.
+- `coloreg_terminology@0.3.1` loads independently of host labels. The
+  `coloreg@0.3.2` report now requests `endoreg_annotations` directly for its
+  annotation rules. Both previous releases remain available by exact version.
+- Packaged host data files moved into folders. Code that reads them by path
+  must update; code using the loaders needs no change. The loaders return the
+  same results as before:
+  - `data/study_vocabulary.yml` is split into four domain files under
+    `data/vocabularies/form_choices/`, which `load_study_vocabulary` merges in the
+    order of `STUDY_VOCABULARY_FRAGMENTS`. Gender aliases now live in
+    `patient_documents.yml` alongside the choices they identify.
+  - `data/table_import_vocabulary.yml` is now
+    `data/vocabularies/table_import_vocabulary.yml`.
+  - `data/reference_migrations.yml` is now
+    `data/migrations/reference_migrations.yml`.
+
+## [0.9.0]
 
 ### Upgrade notes
 
@@ -20,16 +46,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passed can now be rejected: study exchange bundles whose cohorts name
   concepts their pinned packages do not define, and report coverage with
   duplicate `concept_id`s.
-- Packaged host data files moved into folders. Code that reads them by path
-  must update; code using the loaders needs no change. The loaders return the
-  same results as before:
-  - `data/study_vocabulary.yml` is split into four domain files under
-    `data/vocabularies/study/`, which `load_study_vocabulary` merges in the
-    order of `STUDY_VOCABULARY_FRAGMENTS`.
-  - `data/table_import_vocabulary.yml` is now
-    `data/vocabularies/table_import_vocabulary.yml`.
-  - `data/reference_migrations.yml` is now
-    `data/migrations/reference_migrations.yml`.
 
 ### Added
 
@@ -299,7 +315,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Retained
 - The published `dgvs_reporting@0.1.0` and its dependency closure are kept unchanged
-  under `data/terminology/versions/dgvs_reporting/0.1.0/` for pinned examinations.
+  under `data/release_archive/dgvs_reporting/0.1.0/` for pinned examinations.
 
 ## [0.5.4.dev1] - Unreleased
 

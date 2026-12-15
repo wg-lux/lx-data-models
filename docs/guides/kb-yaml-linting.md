@@ -11,7 +11,7 @@ uv run ok
 
 Without arguments, `ok` checks every current package under the installed
 `data/terminology/` and `data/report_templates/` directories. It excludes retained
-releases under `versions/`. Each package is checked with its own dependency closure;
+releases under `release_archive/`. Each package is checked with its own dependency closure;
 independent packages are not merged into an artificial combined knowledge base.
 The summary counts unique selected YAML files, not manifests or repeated dependencies.
 

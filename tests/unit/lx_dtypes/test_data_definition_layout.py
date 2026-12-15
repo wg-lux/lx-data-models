@@ -1,27 +1,97 @@
 """Keep study documents, terminology, reports and historical exceptions explicit."""
 
-from pathlib import Path
+import json
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
 
-from lx_dtypes.models.interface.data_roots import package_data_root
+from lx_dtypes.models.interface.data_roots import (
+    CHANNEL_CATEGORIES,
+    PACKAGE_CATEGORIES,
+    PACKAGE_KINDS,
+    RETAINED_RELEASES_DIRECTORY,
+    DataCategory,
+    DataChannel,
+    module_search_root,
+    package_data_root,
+)
 from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.utils.kb_yaml_lint import discover_yaml_files, lint_kb_yaml_files
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+
+# Each package folder admits exactly one catalog kind; release_archive/ retains every kind.
+FOLDER_KINDS = {category.value: kind.value for category, kind in PACKAGE_KINDS.items()}
+INVENTORY_SECTIONS = (*PACKAGE_CATEGORIES, RETAINED_RELEASES_DIRECTORY)
+
+
+def test_channels_cover_the_baseline_without_promoting_host_files() -> None:
+    root = package_data_root()
+    assert set(CHANNEL_CATEGORIES) == set(DataChannel)
+    assert set(CHANNEL_CATEGORIES[DataChannel.BASELINE]) == set(DataCategory)
+    assert set(CHANNEL_CATEGORIES[DataChannel.EDITOR]) == {
+        DataCategory.TERMINOLOGY,
+        DataCategory.REPORT_TEMPLATES,
+    }
+    assert set(CHANNEL_CATEGORIES[DataChannel.FRONTEND]) == {
+        DataCategory.STUDIES,
+        DataCategory.FORM_CHOICES,
+        DataCategory.REPORT_TEMPLATES,
+    }
+    assert set(CHANNEL_CATEGORIES[DataChannel.SITE]) == {
+        DataCategory.FORM_CHOICES,
+        DataCategory.VIDEO_MASKS,
+    }
+    resources = [category.packaged_path() for category in DataCategory]
+    assert all(path.exists() for path in resources)
+    for path in root.glob("*/**/*"):
+        if path.is_file() and "__pycache__" not in path.parts:
+            assert sum(path.is_relative_to(base) for base in resources) == 1, path
+
+
+def test_native_search_and_default_discovery_follow_package_categories() -> None:
+    root = package_data_root()
+    for directory in root.iterdir():
+        if directory.is_dir():
+            manifest = directory / "example" / "config.yaml"
+            expected = root if directory.name in PACKAGE_CATEGORIES else directory
+            assert module_search_root(manifest) == expected
+    assert set(DataLoader().fetch_config_yamls()) == {
+        path
+        for name in PACKAGE_CATEGORIES
+        for path in (root / name).rglob("config.yaml")
+    }
+    retained = DataCategory.RETAINED_RELEASES.packaged_path() / "coloreg" / "0.1.0"
+    assert (
+        DataLoader(input_dirs=[retained]).load_knowledge_base("coloreg").config.version
+        == "0.1.0"
+    )
 
 
 def test_inventory_covers_every_definition_manifest() -> None:
     root = package_data_root()
     inventory = yaml.safe_load((root / "definitions.yml").read_text())
-    declared = {
-        root / item["manifest"]
-        for item in inventory["terminology"] + inventory["report_templates"]
-    }
-    assert declared == set(root.rglob("config.yaml"))
-    for item in inventory["terminology"] + inventory["report_templates"]:
-        config = yaml.safe_load((root / item["manifest"]).read_text())
-        assert (config["name"], config["version"]) == (item["module"], item["version"])
+    for section in INVENTORY_SECTIONS:
+        # An inventory section lists exactly the manifests stored in its folder.
+        declared = {root / item["manifest"] for item in inventory[section]}
+        assert declared == set((root / section).rglob("config.yaml")), section
+        for item in inventory[section]:
+            config = yaml.safe_load((root / item["manifest"]).read_text())
+            assert (config["name"], config["version"]) == (
+                item["module"],
+                item["version"],
+            )
+    assert {
+        path.relative_to(root).parts[0] for path in root.rglob("config.yaml")
+    } <= set(INVENTORY_SECTIONS)
+
+
+def test_package_folder_matches_catalog_kind() -> None:
+    catalog = json.loads((package_data_root() / "catalog.json").read_text())
+    for entry in catalog["knowledge_bases"]:
+        _, folder, *_ = PurePosixPath(entry["resource_root"]).parts
+        if folder != RETAINED_RELEASES_DIRECTORY:
+            assert FOLDER_KINDS[folder] == entry["package_kind"], entry["module_name"]
 
 
 def test_current_definitions_load_and_have_no_unclassified_yaml() -> None:
@@ -29,11 +99,11 @@ def test_current_definitions_load_and_have_no_unclassified_yaml() -> None:
     manifests = sorted(
         p
         for p in root.rglob("config.yaml")
-        if "versions" not in p.relative_to(root).parts
+        if p.relative_to(root).parts[0] != RETAINED_RELEASES_DIRECTORY
     )
     loader = DataLoader(input_dirs=[p.parent for p in manifests])
     selected: set[Path] = set()
-    study_documents = set((root / "study_metadata").rglob("*.yml"))
+    study_documents = set((root / "studies").rglob("*.yml"))
     for manifest in manifests:
         config = yaml.safe_load(manifest.read_text())
         kb = loader.load_knowledge_base(config["name"])
@@ -57,19 +127,15 @@ def test_current_definitions_load_and_have_no_unclassified_yaml() -> None:
     inventory = yaml.safe_load((root / "definitions.yml").read_text())
     sidecars = {root / item["path"] for item in inventory["sidecars"]}
     assert all(path.is_file() for path in sidecars)
-    categories = ("terminology", "report_templates")
     current_yaml = {
         p
-        for category in categories
+        for category in PACKAGE_CATEGORIES
         for p in (root / category).rglob("*")
-        if p.suffix in {".yaml", ".yml"} and "versions" not in p.relative_to(root).parts
+        if p.suffix in {".yaml", ".yml"}
     }
     assert not selected & sidecars
     assert current_yaml == selected | set(manifests) | {
-        p
-        for p in sidecars
-        if p.relative_to(root).parts[0] in categories
-        and "versions" not in p.relative_to(root).parts
+        p for p in sidecars if p.relative_to(root).parts[0] in PACKAGE_CATEGORIES
     }
     assert not list(root.rglob("*.csv"))
 
@@ -105,16 +171,12 @@ def test_standalone_yaml_identifies_its_contract_and_loader() -> None:
 def test_study_documents_are_separate_and_validate() -> None:
     root = package_data_root()
     inventory = yaml.safe_load((root / "definitions.yml").read_text())
-    assert set(inventory["resource_contracts"]) == {
-        "study_metadata",
-        "terminology",
-        "report_templates",
-    }
-    assert inventory["resource_contracts"]["study_metadata"]["loader"] == (
+    assert set(inventory["resource_contracts"]) == {"studies", *INVENTORY_SECTIONS}
+    assert inventory["resource_contracts"]["studies"]["loader"] == (
         "lx_dtypes.utils.study_setup_yaml.parse_study_setup_yaml"
     )
-    paths = {root / item["path"] for item in inventory["study_metadata"]}
-    assert paths == set((root / "study_metadata").glob("*.yml"))
+    paths = {root / item["path"] for item in inventory["studies"]}
+    assert paths == set((root / "studies").glob("*.yml"))
     for path in paths:
         raw = path.read_text()
         assert raw.startswith(
@@ -122,7 +184,7 @@ def test_study_documents_are_separate_and_validate() -> None:
         )
         setup = parse_study_setup_yaml(raw)
         assert setup.cohorts
-    assert not list((root / "study_metadata").rglob("config.yaml"))
+    assert not list((root / "studies").rglob("config.yaml"))
 
 
 def test_current_reporting_and_terminology_records_are_separate() -> None:
@@ -135,9 +197,9 @@ def test_current_reporting_and_terminology_records_are_separate() -> None:
         "intervention_validator",
         "unit_validator",
     }
-    for category in ("terminology", "report_templates"):
+    for category in PACKAGE_CATEGORIES:
         for path in (root / category).rglob("*"):
-            if path.suffix not in {".yaml", ".yml"} or "versions" in path.parts:
+            if path.suffix not in {".yaml", ".yml"}:
                 continue
             records = yaml.safe_load(path.read_text())
             if not isinstance(records, list):
@@ -148,11 +210,7 @@ def test_current_reporting_and_terminology_records_are_separate() -> None:
             else:
                 assert not models & reporting_models, path
     # Terminology is independently loadable: it never depends on report packages.
-    manifests = [
-        p
-        for p in (root / "terminology").rglob("config.yaml")
-        if "versions" not in p.relative_to(root).parts
-    ]
+    manifests = list((root / "terminology").rglob("config.yaml"))
     loader = DataLoader(input_dirs=[p.parent for p in manifests])
     for manifest in manifests:
         kb = loader.load_knowledge_base(yaml.safe_load(manifest.read_text())["name"])
@@ -185,7 +243,7 @@ def test_current_modules_have_explicit_sources() -> None:
     current_modules = {
         yaml.safe_load(path.read_text())["name"]
         for path in root.rglob("config.yaml")
-        if "versions" not in path.relative_to(root).parts
+        if RETAINED_RELEASES_DIRECTORY not in path.relative_to(root).parts
     }
     assert set(provenance["module_sources"]) == current_modules
     for source_ids in provenance["module_sources"].values():
@@ -232,9 +290,23 @@ def test_legacy_unit_wrapper_composes_with_canonical_units(tmp_path: Path) -> No
     [
         ("data/terminology/lx_utils/unit/config.yaml", "data"),
         ("data/report_templates/coloreg/config.yaml", "data"),
+        ("data/reference_data/endoreg_reference/config.yaml", "data"),
         (
-            "data/terminology/versions/coloreg/0.1.0/coloreg/config.yaml",
-            "data/terminology/versions/coloreg/0.1.0",
+            "data/release_archive/coloreg/0.1.0/coloreg/config.yaml",
+            "data/release_archive/coloreg/0.1.0",
+        ),
+        # A bundle keeps its own scope even if it holds a category-named folder.
+        (
+            "data/release_archive/coloreg/0.1.0/terminology/lx_units/config.yaml",
+            "data/release_archive/coloreg/0.1.0/terminology",
+        ),
+        (
+            "data/terminology/versions/site/1/site/config.yaml",
+            "data/terminology/versions/site/1",
+        ),
+        (
+            "data/terminology/release_archive/site/1/site/config.yaml",
+            "data/terminology/release_archive/site/1",
         ),
         ("custom/modules/unit/config.yaml", "custom/modules"),
     ],
@@ -242,6 +314,4 @@ def test_legacy_unit_wrapper_composes_with_canonical_units(tmp_path: Path) -> No
 def test_module_search_scope_preserves_release_isolation(
     manifest: str, expected: str
 ) -> None:
-    from lx_dtypes.models.interface.data_roots import module_search_root
-
     assert module_search_root(Path(manifest)) == Path(expected)

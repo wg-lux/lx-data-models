@@ -77,18 +77,18 @@ before importing rows.
 
 ## Study vocabulary
 
-The packaged [study vocabulary](../../lx_dtypes/data/vocabularies/study/) supplies
+The packaged study vocabulary supplies
 German and English labels before study assignment. It is split by domain:
-[patient and document choices](../../lx_dtypes/data/vocabularies/study/patient_documents.yml),
-[cohort rules](../../lx_dtypes/data/vocabularies/study/cohort_rules.yml),
-[statistical analysis](../../lx_dtypes/data/vocabularies/study/statistical_analysis.yml)
-and [spreadsheet import options](../../lx_dtypes/data/vocabularies/study/table_import_options.yml).
+[patient and document choices](../../lx_dtypes/data/vocabularies/form_choices/patient_documents.yml),
+[cohort rules](../../lx_dtypes/data/vocabularies/form_choices/cohort_rules.yml),
+[statistical analysis](../../lx_dtypes/data/vocabularies/form_choices/statistical_analysis.yml)
+and [spreadsheet import options](../../lx_dtypes/data/vocabularies/form_choices/table_import_options.yml).
 Each group and its required defaults live in exactly one file;
 `load_study_vocabulary` merges them in a fixed order into one effective
 vocabulary, so overrides still address a group by name. The application stores each
-option’s `value`. The current `endoreg_reference@2.0.0` catalogue supplies gender
-identifiers. The loader reads gender spellings from the verified
-`endoreg_reference@1.1.0` release, which contains the alias records.
+option’s `value`. The `endoreg_host@1.0.0` catalogue supplies gender
+identifiers. The patient and document choices define the accepted spellings
+alongside each identifier, preserving the aliases from `endoreg_reference@1.1.0`.
 Document types follow the `DocumentType` contract. Historical types can be
 displayed even when PDF validation does not accept them.
 

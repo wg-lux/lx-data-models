@@ -1,15 +1,69 @@
-"""Locations of the knowledge-base data shipped inside the installed package."""
+"""Packaged resources and their independent authoring and delivery channels."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 
 from lx_dtypes import _rust_core
+from lx_dtypes.models.contracts.package_kind import PackageKind
+from lx_dtypes.models.data_categories import DataCategory, package_data_root
+
+__all__ = [
+    "CHANNEL_CATEGORIES",
+    "PACKAGE_CATEGORIES",
+    "PACKAGE_KINDS",
+    "REGISTRY_DIRECTORIES",
+    "RETAINED_RELEASES_DIRECTORY",
+    "DataCategory",
+    "DataChannel",
+    "default_data_roots",
+    "module_search_root",
+    "package_data_root",
+    "resolve_default_data_root",
+]
 
 
-def package_data_root() -> Path:
-    """Return the ``lx_dtypes/data`` directory of the installed package."""
-    return Path(__file__).resolve().parents[2] / "data"
+class DataChannel(StrEnum):
+    """Sources of definitions or edits, independent of registry activation."""
+
+    BASELINE = "lx-data-models"
+    EDITOR = "lx-terminology-editor"
+    FRONTEND = "lx-annotate"
+    SITE = "site"
+
+
+# A channel describes what it contributes, not what it can display or import.
+# Only the installed distribution supplies a baseline for every category.
+CHANNEL_CATEGORIES: Mapping[DataChannel, tuple[DataCategory, ...]] = MappingProxyType(
+    {
+        DataChannel.BASELINE: tuple(DataCategory),
+        DataChannel.EDITOR: (DataCategory.TERMINOLOGY, DataCategory.REPORT_TEMPLATES),
+        DataChannel.FRONTEND: (
+            DataCategory.REPORT_TEMPLATES,
+            DataCategory.STUDIES,
+            DataCategory.FORM_CHOICES,
+        ),
+        DataChannel.SITE: (DataCategory.FORM_CHOICES, DataCategory.VIDEO_MASKS),
+    }
+)
+
+# Only current config.yaml trees participate in shared package discovery.
+# A standalone study document is distinct from a PackageKind.study archive.
+PACKAGE_KINDS: Mapping[DataCategory, PackageKind] = MappingProxyType(
+    {
+        DataCategory.TERMINOLOGY: PackageKind.terminology,
+        DataCategory.REFERENCE_DATA: PackageKind.application_data,
+        DataCategory.REPORT_TEMPLATES: PackageKind.report_templates,
+    }
+)
+PACKAGE_CATEGORIES: tuple[str, ...] = tuple(
+    category.value for category in PACKAGE_KINDS
+)
+RETAINED_RELEASES_DIRECTORY = DataCategory.RETAINED_RELEASES.value
+REGISTRY_DIRECTORIES = (*PACKAGE_CATEGORIES, RETAINED_RELEASES_DIRECTORY)
 
 
 def default_data_roots() -> tuple[Path, ...]:

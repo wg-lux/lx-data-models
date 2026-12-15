@@ -4,8 +4,9 @@ When to use it
 --------------
 Use :class:`DataLoader` where you deliberately work on knowledge-base *sources*:
 authoring tools, package linting and validation, registry bootstrap, and tests.
-It reads whatever ``config.yaml`` files exist under ``input_dirs``; it does not
-know which version a host has selected.
+The installed data root discovers current packages only. Supply a retained
+release or an independent authoring tree explicitly to inspect that source.
+The loader does not know which version a host has selected.
 
 Runtime and API code should not create ad-hoc loaders. Resolve one explicit
 ``knowledge_base_module``/``knowledge_base_version`` identity through
@@ -45,7 +46,7 @@ A reference is resolved in this order, and anything still ambiguous fails:
 
 1. A config next to the referencing module (``<dir>/<name>/config.yaml`` or a
    sibling directory), so a bundle uses its own copy.
-2. The canonical location ``<input_dir>/terminology|report_templates/<name>``,
+2. The canonical location ``<input_dir>/<current package category>/<name>``,
    then ``<input_dir>/<name>``, then a grouped ``terminology/config.yaml``.
 3. Candidates from the same release tree as the referencing module.
 4. The only remaining candidate. Several left raise
@@ -72,6 +73,7 @@ from pydantic import Field
 
 from lx_dtypes import _rust_core
 from lx_dtypes.models.base.app_base_model.pydantic.AppBaseModel import AppBaseModel
+from lx_dtypes.models.interface.data_roots import PACKAGE_CATEGORIES, package_data_root
 from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
 from lx_dtypes.utils.dataloader import _default_dataloader_dirs_factory
 
@@ -187,15 +189,19 @@ class DataLoader(AppBaseModel):
         )
 
     def fetch_config_yamls(self) -> list[Path]:
-        """Return every ``config.yaml`` below the existing ``input_dirs``.
+        """Discover current packaged manifests or recursively scan explicit sources.
 
         Missing or non-directory inputs are skipped silently here; a module
         that is then absent fails later with :class:`ModuleConfigNotFoundError`.
         """
-        return [
-            Path(path)
-            for path in _rust_core.data_loader_fetch_config_yamls(self.input_dirs)
-        ]
+        baseline = package_data_root()
+        roots: list[Path] = []
+        for root in self.input_dirs:
+            if root == baseline:
+                roots.extend(root / category for category in PACKAGE_CATEGORIES)
+            else:
+                roots.append(root)
+        return [Path(path) for path in _rust_core.data_loader_fetch_config_yamls(roots)]
 
     def load_module_configs(self) -> None:
         """(Re)discover and parse every ``config.yaml``, replacing cached configs.

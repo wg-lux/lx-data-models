@@ -7,11 +7,10 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, TypeAdapter, model_validator
 
 from lx_dtypes.language import DEFAULT_LANGUAGE, LanguageCode, validate_language
+from lx_dtypes.models.data_categories import DataCategory
 from lx_dtypes.models.model import StrictContractModel
 
 from .reference_catalog import (
-    GenderAliasReference,
-    ReferenceCatalogPayload,
     TagReference,
     normalize_gender_spelling,
 )
@@ -128,16 +127,9 @@ class StudyVocabulary(StrictContractModel):
         return option.de if language == "de" else option.en
 
 
-class _GenderAliasCatalog(StrictContractModel):
-    model: Literal["reference_catalog"]
-    name: Literal["gender_alias"]
-    name_de: str
-    payload: ReferenceCatalogPayload
-
-
 # Packaged baseline: one file per domain, merged in this order. A group belongs
 # to exactly one fragment, together with its required defaults.
-STUDY_VOCABULARY_DIRECTORY: tuple[str, ...] = ("vocabularies", "study")
+STUDY_VOCABULARY_DIRECTORY = DataCategory.FORM_CHOICES.parts
 STUDY_VOCABULARY_FRAGMENTS: tuple[str, ...] = (
     "patient_documents.yml",
     "cohort_rules.yml",
@@ -148,7 +140,6 @@ STUDY_VOCABULARY_FRAGMENTS: tuple[str, ...] = (
 
 @cache
 def _baseline() -> StudyVocabulary:
-    from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
     from lx_dtypes.utils.study_setup_yaml import parse_setup_yaml
 
     directory = files("lx_dtypes").joinpath("data", *STUDY_VOCABULARY_DIRECTORY)
@@ -161,22 +152,7 @@ def _baseline() -> StudyVocabulary:
             raise ValueError(f"Vocabulary groups declared twice: {duplicate}")
         required |= fragment.required
         groups |= fragment.groups
-    base = StudyVocabulary(schema_version="1.0", required=required, groups=groups)
-    # The 2.0.0 catalogue retains the identifiers but omits the spelling records.
-    package = get_packaged_knowledge_base("endoreg_reference", "1.1.0")
-    aliases = package.verified_resource_directory().joinpath("gender_alias.yml")
-    (catalog,) = TypeAdapter(list[_GenderAliasCatalog]).validate_python(
-        parse_setup_yaml(aliases.read_text("utf-8"))
-    )
-    genders = {item.value: item for item in base.groups["gender"]}
-    for record in catalog.payload.records:
-        if (
-            not isinstance(record, GenderAliasReference)
-            or record.gender.name not in genders
-        ):
-            raise ValueError("Unresolved gender alias in reference catalogue")
-        genders[record.gender.name].aliases.append(record.name)
-    return StudyVocabulary.model_validate(base.model_dump())
+    return StudyVocabulary(schema_version="1.0", required=required, groups=groups)
 
 
 def _apply(

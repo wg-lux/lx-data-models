@@ -45,6 +45,7 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     load_knowledge_base,
     load_module_config,
 )
+from tests.fixtures.lx_dtypes.models.interface import retained_release_warnings
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 PINS_FILE = REPO_ROOT / "tests/fixtures/lx_dtypes/retained_release_bundles.json"
@@ -126,9 +127,10 @@ def test_every_packaged_release_resolves_through_the_provider_registry(
     monkeypatch.setenv("LX_DTYPES_KB_REGISTRY", str(registry_path))
 
     # load_knowledge_base also enforces the runtime fail-closed validator gate.
-    knowledge_base = load_knowledge_base(
-        descriptor.module_name, version=descriptor.version
-    )
+    with retained_release_warnings(descriptor.module_name, descriptor.version):
+        knowledge_base = load_knowledge_base(
+            descriptor.module_name, version=descriptor.version
+        )
 
     assert (knowledge_base.config.name, knowledge_base.config.version) == (
         descriptor.module_name,
@@ -244,7 +246,7 @@ def test_retained_release_lives_in_its_own_versioned_directory(
     descriptor: PackagedKnowledgeBase,
 ) -> None:
     expected_suffix = (
-        "versions",
+        "release_archive",
         descriptor.module_name,
         descriptor.version,
         descriptor.module_name,
@@ -254,7 +256,7 @@ def test_retained_release_lives_in_its_own_versioned_directory(
 
     assert parts[-4:] == expected_suffix, (
         f"Retained release {_identity_id(descriptor)} must live in "
-        f"versions/{descriptor.module_name}/{descriptor.version}/"
+        f"release_archive/{descriptor.module_name}/{descriptor.version}/"
         f"{descriptor.module_name} so it never shares files with another version; "
         f"found {descriptor.resource_root}. `kb_catalog.py new-version` creates "
         "this layout. " + STATUS_HINT
@@ -308,7 +310,7 @@ def installed_tamper_subject(
 
     module_name, version = TAMPER_SUBJECT
     descriptor = get_packaged_knowledge_base(module_name, version)
-    install_root = tmp_path / "site" / "versions" / module_name / version
+    install_root = tmp_path / "site" / "release_archive" / module_name / version
     shutil.copytree(descriptor.installed_data_root(), install_root)
     module_dir = install_root / module_name
 
@@ -427,7 +429,7 @@ def test_registry_digest_conflict_explains_host_and_maintainer_fixes(
 def validator_subject_copy(tmp_path: Path) -> Path:
     module_name, version = VALIDATOR_SUBJECT
     descriptor = get_packaged_knowledge_base(module_name, version)
-    data_root = tmp_path / "versions" / module_name / version
+    data_root = tmp_path / "release_archive" / module_name / version
     shutil.copytree(descriptor.installed_data_root(), data_root)
     return data_root
 
@@ -450,7 +452,8 @@ def test_published_template_with_dangling_validator_is_refused_at_runtime(
     # Authoring and lint paths still load the draft to report diagnostics ...
     loader = DataLoader(input_dirs=[validator_subject_copy])
     loader.load_module_configs()
-    draft = loader.load_knowledge_base(module_name)
+    with retained_release_warnings():
+        draft = loader.load_knowledge_base(module_name)
     assert draft.unresolved_template_validator_references() == (
         (
             "star_upper_gi_main",
@@ -460,7 +463,10 @@ def test_published_template_with_dangling_validator_is_refused_at_runtime(
     )
 
     # ... but the runtime resolver must never serve it.
-    with pytest.raises(ValueError, match="integrity_probe_missing_validator"):
+    with (
+        retained_release_warnings(),
+        pytest.raises(ValueError, match="integrity_probe_missing_validator"),
+    ):
         load_knowledge_base(
             module_name,
             version=version,
@@ -473,10 +479,11 @@ def test_unmodified_validator_subject_copy_is_served(
 ) -> None:
     module_name, version = VALIDATOR_SUBJECT
 
-    knowledge_base = load_knowledge_base(
-        module_name,
-        version=version,
-        input_dirs=[validator_subject_copy],
-    )
+    with retained_release_warnings():
+        knowledge_base = load_knowledge_base(
+            module_name,
+            version=version,
+            input_dirs=[validator_subject_copy],
+        )
 
     assert knowledge_base.config.version == version

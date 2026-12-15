@@ -1,0 +1,17 @@
+name: endoreg_annotations
+name_de: EndoReg Annotationen
+description: Labels, label sets, segmentation and model metadata.
+version: 1.0.0
+medical_field: gastroenterology
+package_kind: application_data
+modules: []
+depends_on: []
+data:
+  files:
+  - ./ai_model.yml
+  - ./label.yml
+  - ./label_set.yml
+  - ./label_type.yml
+  - ./model_type.yml
+  - ./video_segmentation_label.yml
+  - ./video_segmentation_label_set.yml

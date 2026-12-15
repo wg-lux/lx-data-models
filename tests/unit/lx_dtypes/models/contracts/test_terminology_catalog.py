@@ -77,6 +77,6 @@ def test_missing_text_is_shared_and_preserves_substantive_text() -> None:
     ]
     for value in ("Unknown", "unknown diagnosis", "  clinical description  ", "yes"):
         assert normalize_missing_text(value) == value
-    assert (
-        LocalizedCatalogItem(id=1, name="unknown", name_de="unknown").name == "unknown"
-    )
+    assert LocalizedCatalogItem(id=1, name="unknown").name == "unknown"
+    item = LocalizedCatalogItem(id=1, name="exam", name_de="unknown")
+    assert (item.name_de, item.name_en) == ("exam", "exam")

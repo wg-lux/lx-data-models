@@ -75,11 +75,11 @@ STATUS: dict[str, list[Selection]] = {
 @pytest.fixture(scope="module")
 def kb() -> KnowledgeBase:
     data = PACKAGE_ROOT / "data"
-    # Current packages only: retained releases under versions/ are other identities.
+    # Current packages only: retained releases under release_archive/ are other identities.
     current = [
         path
         for path in sorted((data / "terminology").iterdir())
-        if path.is_dir() and path.name != "versions"
+        if path.is_dir() and path.name != "release_archive"
     ]
     result = validate_package(
         MANIFEST,

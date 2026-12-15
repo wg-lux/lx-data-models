@@ -157,7 +157,7 @@ def test_duplicate_metadata_identities_rejected(field):
 
 def test_analysis_metadata_preserves_rules_and_requires_exact_dependency():
     setup = parse_study_setup_yaml(
-        (package_data_root() / "study_metadata/coloreg_resection.yml").read_text()
+        (package_data_root() / "studies/coloreg_resection.yml").read_text()
     )
     metadata = setup.cohorts[1].study_metadata
     assert metadata.analysis_definitions[0].status == "ready"
@@ -171,7 +171,7 @@ def test_analysis_metadata_preserves_rules_and_requires_exact_dependency():
 
 def test_analysis_names_are_unique_and_unresolved_protocols_remain_drafts():
     setup = parse_study_setup_yaml(
-        (package_data_root() / "study_metadata/coloreg_resection.yml").read_text()
+        (package_data_root() / "studies/coloreg_resection.yml").read_text()
     )
     for index in (0, 2, 3):
         analysis = setup.cohorts[index].study_metadata.analysis_definitions[0]
@@ -234,7 +234,7 @@ def test_empty_text_extraction_keeps_setup_identity():
     from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
 
     setup = parse_study_setup_yaml(
-        (package_data_root() / "study_metadata/coloreg_resection.yml").read_text()
+        (package_data_root() / "studies/coloreg_resection.yml").read_text()
     )
     payload = setup.model_dump(mode="json")
     for cohort in payload["cohorts"]:

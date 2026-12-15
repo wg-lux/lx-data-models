@@ -264,7 +264,10 @@ def test_active_packages_pass_and_archived_clinical_copies_are_rejected() -> Non
         errors = [issue for issue in result.issues if issue.severity == "error"]
         # Published legacy bytes remain inspectable, never lint-exempt. The
         # active application release must pass the same ownership gate.
-        if item.module_name == "endoreg_reference" and not item.default:
+        if item.module_name == "endoreg_reference" and item.version in {
+            "1.0.0",
+            "1.1.0",
+        }:
             assert {issue.code for issue in errors} == {
                 "package_kind_content_violation"
             }

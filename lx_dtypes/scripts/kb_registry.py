@@ -23,7 +23,19 @@ from lx_dtypes.knowledge_bases import (
     BUILTIN_KNOWLEDGE_BASE_PROVIDER,
     get_packaged_knowledge_base,
 )
-from lx_dtypes.models.interface.data_roots import resolve_default_data_root
+from lx_dtypes.models.interface.data_roots import (
+    PACKAGE_CATEGORIES,
+    resolve_default_data_root,
+)
+
+
+def _packaged_config_path(data_root: Path, module_name: str) -> Path:
+    """Return the module's current manifest, or the last candidate when absent."""
+    candidates = [data_root / module_name / "config.yaml"] + [
+        data_root / category / module_name / "config.yaml"
+        for category in PACKAGE_CATEGORIES
+    ]
+    return next((path for path in candidates if path.exists()), candidates[-1])
 
 
 def get_current_knowledge_base_identity(module_name: str) -> tuple[str, str]:
@@ -38,9 +50,7 @@ def get_current_knowledge_base_identity(module_name: str) -> tuple[str, str]:
     if data_root is None:
         raise SystemExit("Could not resolve a default lx-dtypes data root.")
 
-    config_path = data_root / module_name / "config.yaml"
-    if not config_path.exists():
-        config_path = data_root / "terminology" / module_name / "config.yaml"
+    config_path = _packaged_config_path(data_root, module_name)
     if not config_path.exists():
         raise SystemExit(
             f"Could not find config.yaml for module '{module_name}' at {config_path}."
@@ -67,9 +77,7 @@ def get_current_knowledge_base_medical_field(module_name: str) -> str | None:
     if data_root is None:
         raise SystemExit("Could not resolve a default lx-dtypes data root.")
 
-    config_path = data_root / module_name / "config.yaml"
-    if not config_path.exists():
-        config_path = data_root / "terminology" / module_name / "config.yaml"
+    config_path = _packaged_config_path(data_root, module_name)
     if not config_path.exists():
         raise SystemExit(
             f"Could not find config.yaml for module '{module_name}' at {config_path}."

@@ -6,7 +6,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from lx_dtypes.models.interface.data_roots import package_data_root
+from lx_dtypes.models.interface.data_roots import (
+    PACKAGE_CATEGORIES,
+    RETAINED_RELEASES_DIRECTORY,
+    package_data_root,
+)
 from lx_dtypes.utils.kb_package_lint import lint_kb_package
 from lx_dtypes.utils.kb_yaml_lint import (
     KbYamlLintIssue,
@@ -69,9 +73,11 @@ def parse_args() -> argparse.Namespace:
     if not args.paths and not args.config_paths:
         args.config_paths = sorted(
             path
-            for category in ("terminology", "report_templates")
+            for category in PACKAGE_CATEGORIES
             for path in (package_data_root() / category).rglob("config.yaml")
-            if "versions" not in path.relative_to(package_data_root()).parts
+            if {"versions", RETAINED_RELEASES_DIRECTORY}.isdisjoint(
+                path.relative_to(package_data_root()).parts
+            )
         )
     return args
 

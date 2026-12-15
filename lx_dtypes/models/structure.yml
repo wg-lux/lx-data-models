@@ -15,6 +15,12 @@ boundaries:
 - Keep application service orchestration outside shared models
 - Preserve raw video identity across processing and transfer
 entrypoints:
+- name: Baseline resource paths
+  file: data_categories.py
+  purpose: Provide immutable data locations to contracts and loaders without importing runtime services.
+- name: Packaged data categories
+  file: interface/data_roots.py
+  purpose: Map resource categories to authoring channels and current knowledge-base package roots.
 - name: Study form vocabulary
   file: interface/study_vocabulary.py
   purpose: Validate deployment and study edits against shared localized choices and protected defaults.

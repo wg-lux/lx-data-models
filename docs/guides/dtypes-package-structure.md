@@ -780,39 +780,122 @@ it never names an arbitrary Django model or executable import. All fields use
 snake_case, unknown fields fail validation, references use semantic names and
 versioned label sets use both name and integer version.
 
+### Start with one record and add links as needed
+
+Ask who owns the value. A centre owns its display name. Several label sets
+can share the same label, so the label needs a stable identifier of its own.
+
+| What you are adding | What to write | Why |
+| --- | --- | --- |
+| A property of this record | A direct value such as `display_name: Demo North` | Changing the text affects only this record. |
+| An optional relationship with no target | An explicit `null` where allowed, such as `label_type: null` | A label can exist before you decide how to group it. |
+| A link within this package | An identity such as `{name: demo_start}` | The target can live in another selected file. Define it once. |
+| A link to a different package | The same identity plus the owning module in `depends_on` | The loader needs that package to find the target. An installed folder alone does not declare a dependency. |
+
+In LX Terminology Editor, **Referenzdaten in Teilen erstellen** offers
+independent drafts for site data, annotations and clinical references.
+You can also build the following package by hand.
+
+**1. Start with one label.** Create `reference_data/demo_labels/config.yaml`.
+
 ```yaml
-- model: reference_catalog
-  name: contraindications
-  payload:
-    schema_version: '1.0'
-    records:
-      - record_type: contraindication
-        name: declared_contraindication
-        description: 'An explicitly authored contraindication definition.'
+name: demo_labels
+version: "1.0.0"
+package_kind: application_data
+data:
+  files: [label.yml]
 ```
 
-The active application-data package at `lx_dtypes/data/terminology/endoreg_reference`
-is `endoreg_reference@2.0.0`. It contains application reference catalogues and depends on `lx_units` and
-`endoreg_information_sources` (which depends on `information_source_data`) for its
-external clinical references. It defines no examinations, findings, classifications,
-interventions, information sources or units of its own. Reporting packages supply
-their required terminology independently. Hosts project the exact dependency
-snapshot and application catalogue in one transaction; genuine clinical conflicts
-remain errors.
+Save this list as `label.yml` beside the manifest. The description belongs to
+this label. An optional label type can be linked later.
 
-Published `endoreg_reference@1.0.0` and `@1.1.0` are retained byte-for-byte under
-`lx_dtypes/data/terminology/versions/endoreg_reference` for historical identity and
-receipt verification. They are not the active bootstrap default. Existing databases
-migrate legacy rows through the reference migration contract below; genuine
-conflicts are still reviewed rather than silently adopted. Strict package-kind lint rejects clinical copies in an
-application package, including historical releases; there is no exception list.
+```yaml
+- model: reference_catalog
+  name: demo_labels_label
+  name_de: Label
+  payload:
+    schema_version: "1.0"
+    records:
+      - record_type: label
+        name: demo_start
+        description: Start of the demonstration
+        label_type: null
+```
 
-Optional packages use the same format:
+From the directory containing `reference_data/`, run
+`lx-dtypes-package check reference_data/demo_labels`. You can stop here.
 
-- `endoreg_workforce@1.0.0`: 39 profession, qualification and shift reference
-  definitions across five `.yml` files; no employees or assignments.
-- `endoreg_green_endoscopy@1.0.0`: 153 sustainability definitions across twelve
-  `.yml` files, with shared units and centers from `endoreg_reference`.
+**2. Add a set when you need a group.** In the same draft, change the file
+list to `files: [label.yml, label_set.yml]`. Create `label_set.yml` alongside
+the label. Both files are selected by one manifest, so no additional module
+is needed.
+
+```yaml
+- model: reference_catalog
+  name: demo_steps_label_set
+  name_de: Label-Set
+  payload:
+    schema_version: "1.0"
+    records:
+      - record_type: label_set
+        name: demo_steps
+        version: 1
+        description: null
+        labels: [{name: demo_start}]
+```
+
+The integer identifies the set version. A reference to this set uses
+`{name: demo_steps, version: 1}`. The quoted package version identifies the
+whole release. Run the same check again. For an already published package,
+make changes in a new version.
+
+**3. Split only when the parts should be released independently.** For example,
+several teams can share `demo_labels` while choosing their own sets. Keep
+the first manifest and `label.yml` as in step 1. Put `label_set.yml` in
+`reference_data/demo_steps/` with this separate `config.yaml`.
+
+```yaml
+name: demo_steps
+version: "1.0.0"
+package_kind: application_data
+depends_on: [demo_labels]
+data:
+  files: [label_set.yml]
+```
+
+```bash
+lx-dtypes-package check reference_data/demo_steps --input-dir reference_data/demo_labels
+```
+
+Use the module name in `depends_on` and supply the exact release directory
+when checking. A missing target means you should check its spelling, type and
+owning release. Copying it can give two packages the same identity. Before
+host import, validate all relationships through `ReferenceCatalogSnapshot`.
+
+### Shipped reference packages
+
+Choose the smallest package that owns the records you need. Each directory
+under `lx_dtypes/data/reference_data/` has a `config.yaml` listing its inputs.
+For example, add a new centre to `endoreg_host/center.yml` in a new release.
+An endoscope links to that centre by name. Both are in the same package.
+A separate sustainability package declares `endoreg_host` in `depends_on`
+to refer to that centre without copying it.
+
+| Package | Own records | Dependencies |
+| --- | --- | --- |
+| `endoreg_host@1.0.0` | 43 centre, equipment, document processing, gender and tag rows | None |
+| `endoreg_annotations@1.0.0` | 66 labels, sets, label types, segmentation and model rows | None |
+| `endoreg_clinical_reference@1.0.0` | 176 application rows for diseases, medications, labs, risks and related records | `lx_units` and `endoreg_information_sources` |
+| `endoreg_reference@3.0.0` | No rows of its own | All three packages above |
+| `endoreg_workforce@1.0.0` | 39 profession, qualification and shift definitions | None |
+| `endoreg_green_endoscopy@1.1.0` | 153 sustainability definitions | `endoreg_host` and `lx_units` |
+
+For the complete 285-row catalogue select `endoreg_reference@3.0.0` once.
+Hosts pinned to `2.0.0` can keep loading that exact release with its original
+dependencies. A host upgrade requires an explicit selection and a review of
+the new snapshot before projection. Versions `1.0.0`, `1.1.0` and `2.0.0` remain
+under `release_archive/endoreg_reference/`. The first two contain legacy clinical
+copies and still fail strict package-kind lint.
 
 Unnamed center/resource, center/waste, product/material and product/weight records
 use explicitly declared composite natural keys. Quantities are content, not
@@ -820,8 +903,7 @@ identity. Never invent a synthetic `name` for a host table without that field.
 The finite-number contract uses null for missing legacy product weights; it
 rejects infinity and NaN in authored packages.
 
-`coloreg@0.2.0` adds `endoreg_reference` to its standard dependency closure while
-retaining the original `coloreg@0.1.0` resources. Resolved catalogues can be
+`coloreg@0.3.2` requests `endoreg_annotations` for snare labels. Resolved catalogues can be
 exported through `KnowledgeBase.export_record_lists()["reference_catalogs"]`.
 Before projection, `ReferenceCatalogSnapshot` validates the complete dependency
 closure and its content digest. Duplicate identities, duplicate links and
@@ -919,7 +1001,7 @@ Do not put it in a KB data directory or wrap it in `model: study_preset`. Follow
 for that workflow.
 
 For the ColoReg resection study, see the [endpoint and linkage specification](coloreg-resection-study.md).
-Its [study document](../../lx_dtypes/data/study_metadata/coloreg_resection.yml) uses
+Its [study document](../../lx_dtypes/data/studies/coloreg_resection.yml) uses
 `StudySetupDefinition`; lesion-size filtering and longitudinal analysis remain
 explicit host operations.
 

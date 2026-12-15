@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::models::interface::data_roots::module_search_root;
+use crate::models::interface::data_roots::{module_search_root, PACKAGE_CATEGORIES};
 use crate::utils::dataloader::resolve_kb_module_load_order;
 use crate::utils::pathlib::{self, PathError, PurePath};
 
@@ -143,7 +143,7 @@ impl<'a> DataLoader<'a> {
         self.input_dirs
             .iter()
             .flat_map(|input_dir| {
-                ["terminology", "report_templates"].map(|category| {
+                PACKAGE_CATEGORIES.map(|category| {
                     input_dir
                         .join(category)
                         .join(module_name)

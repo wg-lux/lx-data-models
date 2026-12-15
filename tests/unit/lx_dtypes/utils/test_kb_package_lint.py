@@ -57,7 +57,7 @@ def test_semantic_module_names_resolve_in_current_release_scope(tmp_path: Path) 
     current.write_text(
         current.read_text().replace("name: renamed_folder", "name: terms")
     )
-    retained = module(root / "terminology/versions/release/1.0.0", "terms", "[]")
+    retained = module(root / "release_archive/release/1.0.0", "terms", "[]")
     config = module(root / "report_templates", "report", "[]", "depends_on: [terms]\n")
     runtime = DataLoader(input_dirs=[root]).resolved_module_configs("report")
     assert {item.source_file for item in runtime} == {config, current}
@@ -88,11 +88,13 @@ def test_default_scope_is_all_current_packages_and_strict(
 ) -> None:
     current = module(tmp_path / "terminology", "terms", "[]")
     reporting = module(tmp_path / "report_templates", "reporting", "[]")
+    reference = module(tmp_path / "reference_data", "reference", "[]")
+    module(tmp_path / "release_archive", "retained", "[]")
     module(tmp_path / "terminology" / "versions", "old", "[]")
     monkeypatch.setattr(cli, "package_data_root", lambda: tmp_path)
     monkeypatch.setattr("sys.argv", ["ok"])
     args = cli.parse_args()
-    assert set(args.config_paths) == {current, reporting}
+    assert set(args.config_paths) == {current, reporting, reference}
     assert args.strict_aliases and args.strict_mixed_styles and args.fail_on_warnings
 
 

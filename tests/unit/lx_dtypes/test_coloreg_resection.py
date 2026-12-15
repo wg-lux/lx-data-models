@@ -11,6 +11,7 @@ from lx_dtypes.models.contracts.dtypes_record_persistence import (
     DtypesRecordFindingPayload,
 )
 from lx_dtypes.models.contracts.finding_review import AnnotationFindingMappings
+from lx_dtypes.models.contracts.reference_catalog import LabelSetReference
 from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
@@ -246,9 +247,7 @@ def test_study_hypotheses_pin_terminology_and_expose_explicit_analysis(
     kb: KnowledgeBase,
 ) -> None:
     root = package_data_root()
-    study = parse_study_setup_yaml(
-        (root / "study_metadata/coloreg_resection.yml").read_text()
-    )
+    study = parse_study_setup_yaml((root / "studies/coloreg_resection.yml").read_text())
     assert len(study.cohorts) == 4
     assert study.definition_version == "1.1.0"
     for cohort in study.cohorts:
@@ -311,7 +310,7 @@ def test_previous_release_matches_localized_digest_and_preserves_template() -> N
     )
     assert old_kb.report_template["coloreg_colonoscopy"].version == "1.0.0"
     assert "coloreg_polyp_resection" not in old_kb.finding
-    assert get_packaged_knowledge_base("coloreg").version == "0.3.1"
+    assert get_packaged_knowledge_base("coloreg").version == "0.3.2"
 
 
 @pytest.mark.parametrize(
@@ -345,9 +344,9 @@ def test_complication_trigger_requires_positive_event_on_same_lesion(
     ]
 
 
-@pytest.fixture(scope="module")
-def rules() -> AnnotationFindingMappings:
-    release = get_packaged_knowledge_base("coloreg", "0.3.1")
+@pytest.fixture(scope="module", params=["0.3.1", "0.3.2"])
+def rules(request: pytest.FixtureRequest) -> AnnotationFindingMappings:
+    release = get_packaged_knowledge_base("coloreg", request.param)
     raw = (
         release.verified_resource_directory() / "annotation_mappings.yml"
     ).read_text()
@@ -363,7 +362,20 @@ def rules() -> AnnotationFindingMappings:
 def test_mapping_targets_match_the_report_package(
     rules: AnnotationFindingMappings,
 ) -> None:
-    kb = DataLoader().load_knowledge_base("coloreg")
+    release = get_packaged_knowledge_base("coloreg", rules.knowledge_base_version)
+    kb = DataLoader(input_dirs=[release.installed_data_root()]).load_knowledge_base(
+        "coloreg"
+    )
+    label_sets = {
+        (record.name, record.version): {label.name for label in record.labels}
+        for record in kb.reference_catalog["label_set"].payload.records
+        if isinstance(record, LabelSetReference)
+    }
+    assert rules.labelset_version is not None
+    for name in rules.labelset_names:
+        assert {rule.label for rule in rules.mappings} <= label_sets[
+            name, rules.labelset_version
+        ]
     for rule in rules.mappings:
         target = kb.finding[rule.finding_name]
         assert rule.classification and rule.classification in target.classifications

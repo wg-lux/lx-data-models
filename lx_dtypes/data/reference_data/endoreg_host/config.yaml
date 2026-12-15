@@ -1,0 +1,18 @@
+name: endoreg_host
+name_de: EndoReg Standort und Betrieb
+description: Centres, equipment, document processing, gender and tags.
+version: 1.0.0
+medical_field: gastroenterology
+package_kind: application_data
+modules: []
+depends_on: []
+data:
+  files:
+  - ./center.yml
+  - ./endoscope.yml
+  - ./endoscope_type.yml
+  - ./endoscopy_processor.yml
+  - ./gender.yml
+  - ./pdf_type.yml
+  - ./report_reader_flag.yml
+  - ./tag.yml

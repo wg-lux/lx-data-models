@@ -148,7 +148,7 @@ def test_new_version_retains_published_bytes_and_keeps_edits(
 
     plan = kb_catalog.new_version(repo, REPORT, "1.1.0")
 
-    retained = repo.root / "lx_dtypes/data/terminology/versions" / REPORT / "1.0.0"
+    retained = repo.root / "lx_dtypes/data/release_archive" / REPORT / "1.0.0"
     assert plan.copied_dirs == (BASE, REPORT)
     assert knowledge_base_content_sha256(retained / REPORT) == published_digest
     assert (retained / BASE / "config.yaml").is_file()
@@ -161,7 +161,7 @@ def test_new_version_retains_published_bytes_and_keeps_edits(
     assert by_identity[f"{REPORT}@1.1.0"]["default"] is True
     assert by_identity[f"{REPORT}@1.0.0"]["default"] is False
     assert by_identity[f"{REPORT}@1.0.0"]["resource_root"] == (
-        f"data/terminology/versions/{REPORT}/1.0.0/{REPORT}"
+        f"data/release_archive/{REPORT}/1.0.0/{REPORT}"
     )
     assert repo.read_pins() == {
         f"{REPORT}@1.0.0": knowledge_base_content_sha256(retained)
@@ -183,7 +183,7 @@ def test_new_version_dry_run_writes_nothing(repo: kb_catalog.Repository) -> None
 
     assert plan.new_version == "1.1.0"
     assert repo.catalog_path.read_bytes() == catalog_before
-    assert not (repo.root / "lx_dtypes/data/terminology/versions").exists()
+    assert not (repo.root / "lx_dtypes/data/release_archive").exists()
 
 
 def test_new_version_refuses_when_the_edit_was_already_committed(
@@ -237,7 +237,7 @@ def test_status_detects_edits_to_snapshotted_dependencies(
     kb_catalog.new_version(repo, REPORT, "1.1.0")
     dependency_units = (
         repo.root
-        / "lx_dtypes/data/terminology/versions"
+        / "lx_dtypes/data/release_archive"
         / REPORT
         / "1.0.0"
         / BASE
@@ -250,7 +250,7 @@ def test_status_detects_edits_to_snapshotted_dependencies(
 
     assert [problem.severity for problem in problems] == ["FAIL"]
     assert "differs from its pin" in problems[0].message
-    assert f"git restore lx_dtypes/data/terminology/versions/{REPORT}/1.0.0" in (
+    assert f"git restore lx_dtypes/data/release_archive/{REPORT}/1.0.0" in (
         problems[0].fix
     )
 

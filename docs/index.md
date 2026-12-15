@@ -18,7 +18,7 @@ to the topic you need.
 
 To set up a study (presets, cohorts, datasets, or data exchange), start with [study documents at a glance](guides/study-metadata.md#study-documents-at-a-glance).
 For terminology work, continue with [knowledge-base authoring](guides/knowledge-base-authoring.md).
-Before changing shipped terminology, read [terminology releases](guides/terminology-releases.md).
+Before changing a shipped data package, read [data package releases](guides/terminology-releases.md).
 For reporting, use [report-template authoring](guides/report-template-authoring.md).
 The [API reference](api/index.md) provides details for individual models and functions.
 

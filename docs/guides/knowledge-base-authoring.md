@@ -468,7 +468,7 @@ a new version; do not silently fill gaps between integer guideline labels.
 
 The current/default bundle is `lx_dtypes/data/terminology/polyp_size_category/`. Its historical
 release lives at
-`lx_dtypes/data/terminology/versions/polyp_size_category/1.0.0/polyp_size_category/`.
+`lx_dtypes/data/release_archive/polyp_size_category/1.0.0/polyp_size_category/`.
 Each release has these files:
 
 | File | Purpose |
@@ -663,7 +663,7 @@ concepts from installed packages. See
 [Study documents at a glance](study-metadata.md#study-documents-at-a-glance)
 for how it relates to study presets, exchange bundles, and deployment setups.
 
-The packaged [`research.yml`](../../lx_dtypes/data/study_metadata/research.yml)
+The packaged [`research.yml`](../../lx_dtypes/data/studies/research.yml)
 defines image/video datasets and saved live cohort definitions. It is a separate
 versioned contract from clinical knowledge-base bundles.
 
@@ -674,7 +674,7 @@ from importlib.resources import files
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
 from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
 
-raw = files("lx_dtypes").joinpath("data/study_metadata/research.yml").read_text()
+raw = files("lx_dtypes").joinpath("data/studies/research.yml").read_text()
 setup = parse_study_setup_yaml(raw)
 schema = StudySetupDefinition.model_json_schema()
 ```

@@ -15,20 +15,20 @@ criteria:
 - Current report_templates packages contain reporting records and validators only;
   concept definitions belong in terminology dependencies.
 resource_contracts:
-  study_metadata:
-    purpose: Dataset, cohort, eligibility and analysis definitions; never clinical
-      capture templates.
-    contract: lx_dtypes.models.contracts.study_setup.StudySetupDefinition
-    loader: lx_dtypes.utils.study_setup_yaml.parse_study_setup_yaml
-    selection: Explicit study setup import; never KB discovery or active terminology
-      selection.
   terminology:
     purpose: Reusable clinical concepts, examinations, classifications, units and
-      reference catalogues.
+      information sources.
     contract: lx_dtypes.models.interface.KnowledgeBaseConfig.KnowledgeBaseConfig
     loader: lx_dtypes.models.interface.KnowledgeBaseResolver.load_knowledge_base
     selection: Exact registered module and version; concept-only packages need not
       ship report templates.
+  reference_data:
+    purpose: EndoReg host reference catalogues (application_data packages) such as
+      genders, labels, workforce and sustainability definitions; no clinical concepts.
+    contract: lx_dtypes.models.interface.KnowledgeBaseConfig.KnowledgeBaseConfig
+    loader: lx_dtypes.models.interface.KnowledgeBaseResolver.load_knowledge_base
+    selection: Exact registered module and version; hosts project records into their
+      reference tables.
   report_templates:
     purpose: Report layout, finding references and validation rules over terminology
       dependencies.
@@ -36,12 +36,26 @@ resource_contracts:
     loader: lx_dtypes.models.interface.KnowledgeBaseResolver.load_knowledge_base
     selection: Published usable template plus its exact owning module and version;
       not a study definition.
-study_metadata:
-- path: study_metadata/research.yml
+  studies:
+    purpose: Study-specific dataset, cohort, eligibility and analysis definitions;
+      never clinical capture templates.
+    contract: lx_dtypes.models.contracts.study_setup.StudySetupDefinition
+    loader: lx_dtypes.utils.study_setup_yaml.parse_study_setup_yaml
+    selection: Explicit study setup import; never KB discovery or active terminology
+      selection.
+  release_archive:
+    purpose: Retained release bundles of every package kind with their snapshotted
+      dependencies; bytes are immutable.
+    contract: lx_dtypes.models.interface.KnowledgeBaseConfig.KnowledgeBaseConfig
+    loader: lx_dtypes.models.interface.KnowledgeBaseResolver.load_knowledge_base
+    selection: Exact historical module and version from catalog.json; never edited
+      or evaluated as current layout.
+studies:
+- path: studies/research.yml
   contract: lx_dtypes.models.contracts.study_setup.StudySetupDefinition
   purpose: Research dataset and cohort example; no approved center or age restrictions
     declared.
-- path: study_metadata/coloreg_resection.yml
+- path: studies/coloreg_resection.yml
   contract: lx_dtypes.models.contracts.study_setup.StudySetupDefinition
   purpose: EMR/ESD hypotheses, candidate cohorts, exact terminology dependency, executable
     descriptive R0 analysis and explicit protocol-dependent analysis drafts.
@@ -56,34 +70,6 @@ terminology:
 - manifest: terminology/citations/config.yaml
   module: citations
   version: 0.1.0
-  role: current
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/endoreg_green_endoscopy/config.yaml
-  module: endoreg_green_endoscopy
-  version: 1.0.0
-  role: current
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/endoreg_reference/1.0.0/endoreg_reference/config.yaml
-  module: endoreg_reference
-  version: 1.0.0
-  role: historical
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/endoreg_reference/1.1.0/endoreg_reference/config.yaml
-  module: endoreg_reference
-  version: 1.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/endoreg_workforce/config.yaml
-  module: endoreg_workforce
-  version: 1.0.0
   role: current
   required_checks:
   - exact_identity_loading
@@ -179,7 +165,7 @@ terminology:
   required_checks:
   - exact_identity_loading
   - strict_kb_lint
-  notes: Empty compatibility module; canonical records are in endoreg_reference. Legacy
+  notes: Empty compatibility module; canonical records are in endoreg_host. Legacy
     unselected files are outside packaged definitions.
 - manifest: terminology/lx_utils/tag/config.yaml
   module: tag_data
@@ -188,7 +174,7 @@ terminology:
   required_checks:
   - exact_identity_loading
   - strict_kb_lint
-  notes: Empty compatibility module; canonical records are in endoreg_reference. Legacy
+  notes: Empty compatibility module; canonical records are in endoreg_host. Legacy
     unselected files are outside packaged definitions.
 - manifest: terminology/lx_utils/unit/config.yaml
   module: lx_utils_units
@@ -218,394 +204,9 @@ terminology:
   required_checks:
   - exact_identity_loading
   - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/coloreg/config.yaml
-  module: coloreg
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/information_source_data/config.yaml
-  module: information_source_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/lx_utils/config.yaml
-  module: lx_utils
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/lx_utils/gender/config.yaml
-  module: gender_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/lx_utils/tag/config.yaml
-  module: tag_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/lx_utils/unit/config.yaml
-  module: lx_utils_units
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/lx_utils/unit_type/config.yaml
-  module: lx_unit_types
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/config.yaml
-  module: DGVS_Terminology
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_classification_choices/config.yaml
-  module: lx_classification_choices
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_classifications/config.yaml
-  module: lx_classifications
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_descriptors/config.yaml
-  module: lx_descriptors
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_examinations/config.yaml
-  module: lx_examinations
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_findings/config.yaml
-  module: lx_findings
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_hardware/config.yaml
-  module: lx_hardware
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_indications/config.yaml
-  module: lx_indications
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_interventions/config.yaml
-  module: lx_interventions
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.1.0/terminology/lx_units/config.yaml
-  module: lx_units
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/polyp_size_category/1.0.0/polyp_size_category/config.yaml
-  module: polyp_size_category
-  version: 1.0.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/star_upper_gi/0.1.1.post1/star_upper_gi/config.yaml
-  module: star_upper_gi
-  version: 0.1.1.post1
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - documented_historical_lint_exceptions
-- manifest: terminology/versions/star_upper_gi/0.1.1.post1/star_upper_gi/lx_units/config.yaml
-  module: lx_units
-  version: 0.1.0.post1
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/DGVS_Terminology/config.yaml
-  module: DGVS_Terminology
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/coloreg/config.yaml
-  module: coloreg
-  version: 0.2.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/endoreg_reference/config.yaml
-  module: endoreg_reference
-  version: 1.0.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/information_source_data/config.yaml
-  module: information_source_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_classification_choices/config.yaml
-  module: lx_classification_choices
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_classifications/config.yaml
-  module: lx_classifications
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_descriptors/config.yaml
-  module: lx_descriptors
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_examinations/config.yaml
-  module: lx_examinations
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_findings/config.yaml
-  module: lx_findings
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_hardware/config.yaml
-  module: lx_hardware
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_indications/config.yaml
-  module: lx_indications
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_interventions/config.yaml
-  module: lx_interventions
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_units/config.yaml
-  module: lx_units
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_utils/config.yaml
-  module: lx_utils
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_utils/gender/config.yaml
-  module: gender_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_utils/tag/config.yaml
-  module: tag_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_utils/unit/config.yaml
-  module: lx_utils_units
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.2.0/lx_utils/unit_type/config.yaml
-  module: lx_unit_types
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/DGVS_Terminology/config.yaml
-  module: DGVS_Terminology
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/dgvs_reporting/config.yaml
-  module: dgvs_reporting
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/information_source_data/config.yaml
-  module: information_source_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_classification_choices/config.yaml
-  module: lx_classification_choices
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_classifications/config.yaml
-  module: lx_classifications
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_descriptors/config.yaml
-  module: lx_descriptors
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_examinations/config.yaml
-  module: lx_examinations
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_findings/config.yaml
-  module: lx_findings
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_hardware/config.yaml
-  module: lx_hardware
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_indications/config.yaml
-  module: lx_indications
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_interventions/config.yaml
-  module: lx_interventions
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_units/config.yaml
-  module: lx_units
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_utils/config.yaml
-  module: lx_utils
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_utils/gender/config.yaml
-  module: gender_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_utils/tag/config.yaml
-  module: tag_data
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_utils/unit/config.yaml
-  module: lx_utils_units
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
-- manifest: terminology/versions/dgvs_reporting/0.1.0/lx_utils/unit_type/config.yaml
-  module: lx_unit_types
-  version: 0.1.0
-  role: retained_release
-  required_checks:
-  - exact_identity_loading
-  - strict_kb_lint
 - manifest: terminology/coloreg_terminology/config.yaml
   module: coloreg_terminology
-  version: 0.3.0
+  version: 0.3.1
   role: current
   required_checks: &id001
   - exact_identity_loading
@@ -631,227 +232,49 @@ terminology:
   required_checks: &id004
   - exact_identity_loading
   - strict_kb_lint
-- manifest: terminology/endoreg_reference/config.yaml
-  module: endoreg_reference
-  version: 2.0.0
+reference_data:
+- manifest: reference_data/endoreg_green_endoscopy/config.yaml
+  module: endoreg_green_endoscopy
+  version: 1.1.0
   role: current
   required_checks:
   - exact_identity_loading
   - strict_kb_lint
-- manifest: terminology/versions/coloreg/0.3.0/DGVS_Terminology/config.yaml
-  module: DGVS_Terminology
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/coloreg/config.yaml
-  module: coloreg
-  version: 0.3.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/coloreg_terminology/config.yaml
-  module: coloreg_terminology
-  version: 0.3.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/endoreg_information_sources/config.yaml
-  module: endoreg_information_sources
+- manifest: reference_data/endoreg_workforce/config.yaml
+  module: endoreg_workforce
   version: 1.0.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/endoreg_reference/config.yaml
+  role: current
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: reference_data/endoreg_reference/config.yaml
   module: endoreg_reference
-  version: 2.0.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/information_source_data/config.yaml
-  module: information_source_data
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_classification_choices/config.yaml
-  module: lx_classification_choices
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_classifications/config.yaml
-  module: lx_classifications
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_descriptors/config.yaml
-  module: lx_descriptors
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_examinations/config.yaml
-  module: lx_examinations
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_findings/config.yaml
-  module: lx_findings
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_hardware/config.yaml
-  module: lx_hardware
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_indications/config.yaml
-  module: lx_indications
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_interventions/config.yaml
-  module: lx_interventions
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_units/config.yaml
-  module: lx_units
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_utils/config.yaml
-  module: lx_utils
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_utils/gender/config.yaml
-  module: gender_data
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_utils/tag/config.yaml
-  module: tag_data
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_utils/unit/config.yaml
-  module: lx_utils_units
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/lx_utils/unit_type/config.yaml
-  module: lx_unit_types
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-- manifest: terminology/versions/coloreg/0.3.0/report_medications/config.yaml
-  module: report_medications
-  version: 0.1.0
-  role: retained_release
-  required_checks: *id001
-sidecars:
-- path: report_templates/coloreg/annotation_mappings.yml
-  contract: coloreg_annotation_mapping_v2
-  notes: Review hints for the versioned snare label set and individual resection findings.
-  validation: AnnotationFindingMappings and test_coloreg_resection.py.
-- path: vocabularies/study/patient_documents.yml
-  contract: StudyVocabulary
-  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
-  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
-    a deployment override, then study_metadata.vocabulary.
-  notes: Patient, staff, media review and PDF document-type choices. Bilingual labels, required defaults and display-only historical identifiers.
-  validation: load_study_vocabulary and focused study vocabulary tests.
-- path: vocabularies/study/cohort_rules.yml
-  contract: StudyVocabulary
-  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
-  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
-    a deployment override, then study_metadata.vocabulary.
-  notes: Cohort membership, examination linking and eligibility rule choices. Bilingual labels, required defaults and display-only historical identifiers.
-  validation: load_study_vocabulary and focused study vocabulary tests.
-- path: vocabularies/study/statistical_analysis.yml
-  contract: StudyVocabulary
-  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
-  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
-    a deployment override, then study_metadata.vocabulary.
-  notes: Analysis method, design, missing-data and status choices. Bilingual labels, required defaults and display-only historical identifiers.
-  validation: load_study_vocabulary and focused study vocabulary tests.
-- path: vocabularies/study/table_import_options.yml
-  contract: StudyVocabulary
-  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
-  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order, then
-    a deployment override, then study_metadata.vocabulary.
-  notes: Table importer delimiter, encoding, mapping source and date format choices. Bilingual labels, required defaults and display-only historical identifiers.
-  validation: load_study_vocabulary and focused study vocabulary tests.
-- path: vocabularies/table_import_vocabulary.yml
-  contract: TableImportVocabulary
-  loader: lx_dtypes.models.interface.table_import.load_table_import_vocabulary
-  selection: Table mapping suggestions with optional terms from the selected knowledge base.
-  notes: Reviewed table header and exact value suggestions; not KB records or an executable
-    mapping.
-  validation: load_table_import_vocabulary and focused vocabulary tests.
-- path: migrations/reference_migrations.yml
-  contract: ReferenceMigrationCatalog
-  loader: lx_dtypes.models.contracts.reference_migration.load_reference_migrations
-  selection: Reference reconciliation for an exact target release.
-  notes: Reviewed field changes for migrating existing host reference rows into an
-    exact target package; not KB records. Safe classes need no entry.
-  validation: load_reference_migrations and tests/unit/lx_dtypes/models/contracts/test_reference_migration.py.
-- path: terminology/mst_3_0_terminology/excel_source.yml
-  contract: MST Excel source evidence
-  notes: Workbook cells, attribute provenance and reviewed import decisions; not KB
-    records.
-  validation: Regenerated and checked by scripts/import_mst_excel.py using ImportSpec
-    and Workbook.
-- path: terminology/coloreg_terminology/annotation_mappings.yml
-  contract: coloreg_annotation_mapping_v1
-  notes: Mapping declares coloreg@0.1.0 intentionally; directory location does not
-    change its declared target.
-  validation: Host-owned sidecar schema; not validated by the core KB record loader.
-- path: terminology/polyp_size_category/numeric_rules.yml
-  contract: NumericClassificationRules
-  notes: Versioned executable numeric classification rules.
-- path: terminology/versions/coloreg/0.1.0/coloreg/annotation_mappings.yml
-  contract: coloreg_annotation_mapping_v1
-  notes: Mapping declares coloreg@0.1.0 intentionally; directory location does not
-    change its declared target.
-  validation: Host-owned sidecar schema; not validated by the core KB record loader.
-- path: terminology/versions/polyp_size_category/1.0.0/polyp_size_category/numeric_rules.yml
-  contract: NumericClassificationRules
-  notes: Versioned executable numeric classification rules.
-- path: terminology/versions/coloreg/0.2.0/coloreg/annotation_mappings.yml
-  contract: coloreg_annotation_mapping_v1
-  notes: Retained unchanged; declared mapping target remains coloreg@0.1.0.
-  validation: Host-owned sidecar schema; not validated by the core KB record loader.
-historical_exceptions:
-- path: terminology/versions/coloreg/0.1.0/lx_utils/gender/default.yaml
-  reason: Unselected legacy Django fixture, not a valid KB model record. Retained
-    only to preserve the historical artifact.
-- path: terminology/versions/coloreg/0.1.0/lx_utils/tag/default.yaml
-  reason: Unselected empty placeholder; not a definition.
-- path: terminology/versions/star_upper_gi/0.1.1.post1/star_upper_gi/star_u_gi_interventions/data.yaml
-  reason: Unselected biopsy intervention draft. It is not part of the resolved historical
-    KB; retained as published.
-- path: terminology/versions/star_upper_gi/0.1.1.post1/star_upper_gi/config.yaml
-  reason: 22 template_finding_missing_description warnings; use current star_upper_gi@0.1.2
-    for complete descriptions.
-excluded_resources:
-- path: ../../demo-data/legacy_exports/
-  reason: Legacy CSV exports and unselected Django gender fixture; not packaged definitions.
-- path: ../../demo-data/drafts/
-  reason: Incomplete authoring examples. ColoReg findings draft had an invalid modl
-    key and no definition identity; now an explicit empty record list.
-- path: ../../demo-data/drafts/coloreg/minor_bleeding.yml
-  reason: Preserved concurrent draft verbatim; finding bleeding is not declared in
-    the ColoReg graph and classification is empty. Requires author clarification before
-    inclusion.
-migration:
-  terminology: data/<package> -> data/terminology/<package>
-  study_metadata: data/study_setup/research.yml -> data/study_metadata/research.yml
-  dgvs_manifest: data/terminology/config.yaml -> data/terminology/DGVS_Terminology/config.yaml
-  compatibility: Reporting module names and versions are preserved; current paths,
-    concept provenance and content digests change. Historical release bytes and existing
-    hydrated registry copies are unchanged.
-  report_templates: Current reporting packages move to data/report_templates/<package>;
-    concept definitions move to data/terminology/<package>_terminology.
-  vocabularies: data/study_vocabulary.yml -> data/vocabularies/study/<domain>.yml;
-    data/table_import_vocabulary.yml -> data/vocabularies/table_import_vocabulary.yml.
-    Loader functions and their merged results are unchanged.
-  reference_migrations: data/reference_migrations.yml -> data/migrations/reference_migrations.yml;
-    load_reference_migrations and REFERENCE_MIGRATIONS_FILE are unchanged.
+  version: 3.0.0
+  role: current
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: reference_data/endoreg_host/config.yaml
+  module: endoreg_host
+  version: 1.0.0
+  role: current
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: reference_data/endoreg_annotations/config.yaml
+  module: endoreg_annotations
+  version: 1.0.0
+  role: current
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: reference_data/endoreg_clinical_reference/config.yaml
+  module: endoreg_clinical_reference
+  version: 1.0.0
+  role: current
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
 report_templates:
 - manifest: report_templates/report_electrosurgery/config.yaml
   module: report_electrosurgery
@@ -869,7 +292,7 @@ report_templates:
   - strict_kb_lint
 - manifest: report_templates/coloreg/config.yaml
   module: coloreg
-  version: 0.3.1
+  version: 0.3.2
   role: current
   required_checks: *id001
 - manifest: report_templates/dgvs_reporting/config.yaml
@@ -894,6 +317,896 @@ report_templates:
   version: 0.1.2
   role: current
   required_checks: *id004
+release_archive:
+- manifest: release_archive/endoreg_reference/2.0.0/endoreg_information_sources/config.yaml
+  module: endoreg_information_sources
+  version: 1.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_reference/2.0.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 2.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_reference/2.0.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_reference/2.0.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_green_endoscopy/1.0.0/endoreg_green_endoscopy/config.yaml
+  module: endoreg_green_endoscopy
+  version: 1.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_green_endoscopy/1.0.0/endoreg_information_sources/config.yaml
+  module: endoreg_information_sources
+  version: 1.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_green_endoscopy/1.0.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 2.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_green_endoscopy/1.0.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_green_endoscopy/1.0.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_reference/1.0.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 1.0.0
+  role: historical
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/endoreg_reference/1.1.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 1.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/coloreg/config.yaml
+  module: coloreg
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.1.0/terminology/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/polyp_size_category/1.0.0/polyp_size_category/config.yaml
+  module: polyp_size_category
+  version: 1.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/star_upper_gi/0.1.1.post1/star_upper_gi/config.yaml
+  module: star_upper_gi
+  version: 0.1.1.post1
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - documented_historical_lint_exceptions
+- manifest: release_archive/star_upper_gi/0.1.1.post1/star_upper_gi/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0.post1
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/DGVS_Terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/coloreg/config.yaml
+  module: coloreg
+  version: 0.2.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 1.0.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.2.0/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/DGVS_Terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/dgvs_reporting/config.yaml
+  module: dgvs_reporting
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/dgvs_reporting/0.1.0/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks:
+  - exact_identity_loading
+  - strict_kb_lint
+- manifest: release_archive/coloreg/0.3.0/DGVS_Terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/coloreg/config.yaml
+  module: coloreg
+  version: 0.3.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/coloreg_terminology/config.yaml
+  module: coloreg_terminology
+  version: 0.3.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/endoreg_information_sources/config.yaml
+  module: endoreg_information_sources
+  version: 1.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 2.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.0/report_medications/config.yaml
+  module: report_medications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/DGVS_Terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/coloreg/config.yaml
+  module: coloreg
+  version: 0.3.1
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/coloreg_terminology/config.yaml
+  module: coloreg_terminology
+  version: 0.3.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/endoreg_information_sources/config.yaml
+  module: endoreg_information_sources
+  version: 1.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 2.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg/0.3.1/report_medications/config.yaml
+  module: report_medications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/DGVS_Terminology/config.yaml
+  module: DGVS_Terminology
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/coloreg_terminology/config.yaml
+  module: coloreg_terminology
+  version: 0.3.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/endoreg_information_sources/config.yaml
+  module: endoreg_information_sources
+  version: 1.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/endoreg_reference/config.yaml
+  module: endoreg_reference
+  version: 2.0.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/information_source_data/config.yaml
+  module: information_source_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_classification_choices/config.yaml
+  module: lx_classification_choices
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_classifications/config.yaml
+  module: lx_classifications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_descriptors/config.yaml
+  module: lx_descriptors
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_examinations/config.yaml
+  module: lx_examinations
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_findings/config.yaml
+  module: lx_findings
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_hardware/config.yaml
+  module: lx_hardware
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_indications/config.yaml
+  module: lx_indications
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_interventions/config.yaml
+  module: lx_interventions
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_units/config.yaml
+  module: lx_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_utils/config.yaml
+  module: lx_utils
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_utils/gender/config.yaml
+  module: gender_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_utils/tag/config.yaml
+  module: tag_data
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_utils/unit/config.yaml
+  module: lx_utils_units
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+- manifest: release_archive/coloreg_terminology/0.3.0/lx_utils/unit_type/config.yaml
+  module: lx_unit_types
+  version: 0.1.0
+  role: retained_release
+  required_checks: *id001
+sidecars:
+- path: report_templates/coloreg/annotation_mappings.yml
+  contract: coloreg_annotation_mapping_v2
+  notes: Review hints for the versioned snare label set and individual resection findings.
+  validation: AnnotationFindingMappings and test_coloreg_resection.py.
+- path: vocabularies/form_choices/patient_documents.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order,
+    then a deployment override, then study_metadata.vocabulary.
+  notes: Patient, staff, media review and PDF document-type choices. Bilingual labels,
+    required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/form_choices/cohort_rules.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order,
+    then a deployment override, then study_metadata.vocabulary.
+  notes: Cohort membership, examination linking and eligibility rule choices. Bilingual
+    labels, required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/form_choices/statistical_analysis.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order,
+    then a deployment override, then study_metadata.vocabulary.
+  notes: Analysis method, design, missing-data and status choices. Bilingual labels,
+    required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/form_choices/table_import_options.yml
+  contract: StudyVocabulary
+  loader: lx_dtypes.models.interface.study_vocabulary.load_study_vocabulary
+  selection: Packaged baseline fragment merged in STUDY_VOCABULARY_FRAGMENTS order,
+    then a deployment override, then study_metadata.vocabulary.
+  notes: Table importer delimiter, encoding, mapping source and date format choices.
+    Bilingual labels, required defaults and display-only historical identifiers.
+  validation: load_study_vocabulary and focused study vocabulary tests.
+- path: vocabularies/table_import_vocabulary.yml
+  contract: TableImportVocabulary
+  loader: lx_dtypes.models.interface.table_import.load_table_import_vocabulary
+  selection: Table mapping suggestions with optional terms from the selected knowledge
+    base.
+  notes: Reviewed table header and exact value suggestions; not KB records or an executable
+    mapping.
+  validation: load_table_import_vocabulary and focused vocabulary tests.
+- path: migrations/reference_migrations.yml
+  contract: ReferenceMigrationCatalog
+  loader: lx_dtypes.models.contracts.reference_migration.load_reference_migrations
+  selection: Reference reconciliation for an exact target release.
+  notes: Reviewed field changes for migrating existing host reference rows into an
+    exact target package; not KB records. Safe classes need no entry.
+  validation: load_reference_migrations and tests/unit/lx_dtypes/models/contracts/test_reference_migration.py.
+- path: terminology/mst_3_0_terminology/excel_source.yml
+  contract: MST Excel source evidence
+  notes: Workbook cells, attribute provenance and reviewed import decisions; not KB
+    records.
+  validation: Regenerated and checked by scripts/import_mst_excel.py using ImportSpec
+    and Workbook.
+- path: release_archive/coloreg_terminology/0.3.0/coloreg_terminology/annotation_mappings.yml
+  contract: coloreg_annotation_mapping_v1
+  notes: Mapping declares coloreg@0.1.0 intentionally; directory location does not
+    change its declared target.
+  validation: Host-owned sidecar schema; not validated by the core KB record loader.
+- path: terminology/polyp_size_category/numeric_rules.yml
+  contract: NumericClassificationRules
+  notes: Versioned executable numeric classification rules.
+- path: release_archive/coloreg/0.1.0/coloreg/annotation_mappings.yml
+  contract: coloreg_annotation_mapping_v1
+  notes: Mapping declares coloreg@0.1.0 intentionally; directory location does not
+    change its declared target.
+  validation: Host-owned sidecar schema; not validated by the core KB record loader.
+- path: release_archive/polyp_size_category/1.0.0/polyp_size_category/numeric_rules.yml
+  contract: NumericClassificationRules
+  notes: Versioned executable numeric classification rules.
+- path: release_archive/coloreg/0.2.0/coloreg/annotation_mappings.yml
+  contract: coloreg_annotation_mapping_v1
+  notes: Retained unchanged; declared mapping target remains coloreg@0.1.0.
+  validation: Host-owned sidecar schema; not validated by the core KB record loader.
+historical_exceptions:
+- path: release_archive/coloreg/0.1.0/lx_utils/gender/default.yaml
+  reason: Unselected legacy Django fixture, not a valid KB model record. Retained
+    only to preserve the historical artifact.
+- path: release_archive/coloreg/0.1.0/lx_utils/tag/default.yaml
+  reason: Unselected empty placeholder; not a definition.
+- path: release_archive/star_upper_gi/0.1.1.post1/star_upper_gi/star_u_gi_interventions/data.yaml
+  reason: Unselected biopsy intervention draft. It is not part of the resolved historical
+    KB; retained as published.
+- path: release_archive/star_upper_gi/0.1.1.post1/star_upper_gi/config.yaml
+  reason: 22 template_finding_missing_description warnings; use current star_upper_gi@0.1.2
+    for complete descriptions.
+excluded_resources:
+- path: ../../demo-data/legacy_exports/
+  reason: Legacy CSV exports and unselected Django gender fixture; not packaged definitions.
+- path: ../../demo-data/drafts/
+  reason: Incomplete authoring examples. ColoReg findings draft had an invalid modl
+    key and no definition identity; now an explicit empty record list.
+- path: ../../demo-data/drafts/coloreg/minor_bleeding.yml
+  reason: Preserved concurrent draft verbatim; finding bleeding is not declared in
+    the ColoReg graph and classification is empty. Requires author clarification before
+    inclusion.
+migration:
+  terminology: data/<package> -> data/terminology/<package>
+  dgvs_manifest: data/terminology/config.yaml -> data/terminology/DGVS_Terminology/config.yaml
+  compatibility: Reporting module names and versions are preserved; current paths,
+    concept provenance and content digests change. Historical release bytes and existing
+    hydrated registry copies are unchanged.
+  report_templates: Current reporting packages move to data/report_templates/<package>;
+    concept definitions move to data/terminology/<package>_terminology.
+  studies: data/study_setup/research.yml -> data/study_metadata/research.yml; in 0.9.1
+    data/study_metadata/ -> data/studies/.
+  reference_data: In 0.9.1 data/terminology/endoreg_reference, endoreg_workforce and
+    endoreg_green_endoscopy -> data/reference_data/<package>. The new endoreg_reference
+    3.0.0 combines endoreg_host, endoreg_annotations and endoreg_clinical_reference.
+    Prior releases keep their published digests.
+  release_archive: In 0.9.1 data/terminology/versions/ or data/versions/ -> data/release_archive/. Release bytes,
+    digests and retained-bundle pins are unchanged; registries pointing at the former
+    shipped path still migrate.
+  vocabularies: In 0.9.1 data/study_vocabulary.yml -> data/vocabularies/form_choices/<domain>.yml
+    and data/table_import_vocabulary.yml -> data/vocabularies/table_import_vocabulary.yml.
+    Loader functions and their merged results are unchanged.
+  reference_migrations: In 0.9.1 data/reference_migrations.yml -> data/migrations/reference_migrations.yml;
+    load_reference_migrations and REFERENCE_MIGRATIONS_FILE are unchanged.
 source_provenance:
   owner: lx-dtypes maintainers
   scope: Current working packages; retained release bytes and attribution remain unchanged.
@@ -968,7 +1281,7 @@ source_provenance:
       kind: study_authored
       authority: ColoReg study authors
       canonical_document: docs/guides/coloreg-resection-study.md
-      study_document: lx_dtypes/data/study_metadata/coloreg_resection.yml
+      study_document: lx_dtypes/data/studies/coloreg_resection.yml
       scope: Study capture and linkage definitions; cohort selection remains a separate
         host contract.
     synthetic_examples:
@@ -1029,6 +1342,12 @@ source_provenance:
     - endoreg_reference_snapshot
     lx_knowledge_base:
     - local_vocabulary
+    endoreg_host:
+    - endoreg_reference_snapshot
+    endoreg_annotations:
+    - endoreg_reference_snapshot
+    endoreg_clinical_reference:
+    - endoreg_reference_snapshot
     endoreg_reference:
     - endoreg_reference_snapshot
     endoreg_information_sources:

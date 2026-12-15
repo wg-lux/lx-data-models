@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -106,9 +107,20 @@ def db_interface_fixture(
 
 
 def assert_retained_release_warnings[Result](load: Callable[[], Result]) -> Result:
+    with retained_release_warnings():
+        return load()
+
+
+@contextmanager
+def retained_release_warnings(
+    module: str = "star_upper_gi", version: str = "0.1.1.post1"
+) -> Iterator[None]:
     """Verify the immutable STAR release's known authoring debt."""
+    if (module, version) != ("star_upper_gi", "0.1.1.post1"):
+        yield
+        return
     with pytest.warns(ReportTemplateConceptWarning) as recorded:
-        result = load()
+        yield
     assert len(recorded) == 1
     locations: set[tuple[Path, int, int]] = set()
     for warning in recorded:
@@ -119,12 +131,11 @@ def assert_retained_release_warnings[Result](load: Callable[[], Result]) -> Resu
         )
         assert len(message.definitions) == 132
         for definition in message.definitions:
-            assert "/versions/star_upper_gi/0.1.1.post1/star_upper_gi/" in str(
+            assert "/release_archive/star_upper_gi/0.1.1.post1/star_upper_gi/" in str(
                 definition.source_file
             )
             locations.add((definition.source_file, definition.line, definition.column))
     assert len(locations) == 132
-    return result
 
 
 def separate_report_terminology(module_dir: Path, data_path: Path) -> None:

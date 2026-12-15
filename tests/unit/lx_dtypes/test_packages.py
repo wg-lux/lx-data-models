@@ -43,6 +43,7 @@ from lx_dtypes.stats import evaluate_study_dataset
 from lx_dtypes.terminology.terminology_service import TerminologyService
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
 from lx_dtypes.validation import assess_examination
+from tests.fixtures.lx_dtypes.models.interface import retained_release_warnings
 from tests.paths import PACKAGE_ROOT, REPOSITORY_ROOT
 
 
@@ -393,7 +394,8 @@ def test_package_cli_bundles_shipped_dependencies_for_site_import(
     # Hosts validate an uploaded ZIP on its own, even with the releases registered.
     service = TerminologyService(tmp_path / "site" / "registry.json")
     if provisioned:
-        service.provision()
+        with retained_release_warnings():
+            service.provision()
     with archive.open("rb") as stream:
         imported = service.import_zip(stream).imported
     assert (imported.module_name, imported.version) == ("my_study", "1.0.0")
@@ -811,8 +813,12 @@ def test_registered_reads_emit_historical_authoring_warnings(tmp_path: Path) -> 
     (root / "records.yml").write_text("- model: examination\n  name: exam\n")
     service = TerminologyService(tmp_path / "registry.json")
     service.register_local("historical", "1.0.0", input_dirs=[root])
-    with pytest.warns(PackageAuthoringWarning, match="coverage"):
+    with pytest.warns(PackageAuthoringWarning) as recorded:
         kb = load_registered_package("historical", version="1.0.0", service=service)
+    messages = [str(warning.message) for warning in recorded]
+    assert len(messages) == 2
+    assert any("coverage" in message for message in messages)
+    assert any("[missing_german_name]" in message for message in messages)
     assert "exam" in kb.examination
     with pytest.raises(PackageValidationError):
         load_package(root / "config.yaml")

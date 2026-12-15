@@ -12,6 +12,7 @@ from lx_dtypes.knowledge_bases import (
     BUILTIN_KNOWLEDGE_BASE_PROVIDER,
     get_packaged_knowledge_base,
 )
+from lx_dtypes.models.interface.data_roots import package_data_root
 from lx_dtypes.scripts.kb_registry import main
 from lx_dtypes.terminology.terminology_service import TerminologyService
 from tests.fixtures.lx_dtypes.models.interface import assert_retained_release_warnings
@@ -39,6 +40,36 @@ def hydrated_registry(tmp_path: Path) -> Path:
         TerminologyService(registry_path=registry).provision
     )
     return registry
+
+
+def test_provision_migrates_previous_shipped_paths(hydrated_registry: Path) -> None:
+    payload = json.loads(hydrated_registry.read_text())
+    legacy = package_data_root() / "terminology"
+    modules = payload["modules"]
+    modules["endoreg_reference"]["2.0.0"] = {"input_dirs": [str(legacy)]}
+    modules["endoreg_reference"]["1.1.0"] = {
+        "input_dirs": [str(package_data_root() / "versions/endoreg_reference/1.1.0")]
+    }
+    old_bundle = Path("versions/coloreg/0.1.0")
+    modules["coloreg"]["0.1.0"] = {
+        "sources": [{"kind": "filesystem", "input_dirs": [str(legacy / old_bundle)]}]
+    }
+    hydrated_registry.write_text(json.dumps(payload))
+    TerminologyService(registry_path=hydrated_registry).provision()
+    updated = json.loads(hydrated_registry.read_text())
+    assert updated["active"] == payload["active"]
+    for name, version, relative in [
+        ("endoreg_reference", "2.0.0", Path("release_archive/endoreg_reference/2.0.0")),
+        ("endoreg_reference", "1.1.0", Path("release_archive/endoreg_reference/1.1.0")),
+        ("coloreg", "0.1.0", Path("release_archive/coloreg/0.1.0")),
+    ]:
+        entry = updated["modules"][name][version]
+        tree = hydrated_registry.parent / "shipped" / entry["shipped_tree_sha256"]
+        assert entry["sources"][0]["input_dirs"] == [str(tree / "data" / relative)]
+        assert (
+            entry["hydrated_from_sha256"]
+            == get_packaged_knowledge_base(name, version).content_sha256
+        )
 
 
 def test_bootstrap_preserves_hydrated_edits_and_active_identity(

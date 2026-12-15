@@ -9,7 +9,7 @@ from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
 
 
 def template() -> str:
-    return files("lx_dtypes").joinpath("data/study_metadata/research.yml").read_text()
+    return files("lx_dtypes").joinpath("data/studies/research.yml").read_text()
 
 
 def test_template_preserves_live_definition_semantics_and_shared_contracts() -> None:
@@ -209,9 +209,7 @@ def test_legacy_setup_digest_is_unchanged_without_analysis_definitions() -> None
         "3ba96eba906f554baf9594f6989a49ce8b723a2906729fc55d1774c2efd754e9"
     )
     with_analysis = parse_study_setup_yaml(
-        files("lx_dtypes")
-        .joinpath("data/study_metadata/coloreg_resection.yml")
-        .read_text()
+        files("lx_dtypes").joinpath("data/studies/coloreg_resection.yml").read_text()
     )
     original = with_analysis.content_sha256
     with_analysis.cohorts[1].study_metadata.analysis_definitions[0].name = "changed"

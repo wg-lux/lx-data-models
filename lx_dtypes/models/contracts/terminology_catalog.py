@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from typing import Self
-
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 from lx_dtypes.factories import normalize_missing_text
 from lx_dtypes.models.model import DtypesModel
@@ -30,14 +28,11 @@ class LocalizedCatalogItem(DtypesModel):
         # localized" and takes the same fallback as an empty name.
         return "" if value is None else value
 
-    @model_validator(mode="after")
-    def guarantee_localized_names(self) -> Self:
-        return self.model_copy(
-            update={
-                "name_de": normalize_missing_text(self.name_de) or self.name,
-                "name_en": normalize_missing_text(self.name_en) or self.name,
-            }
-        )
+    @field_validator("name_de", "name_en")
+    @classmethod
+    def guarantee_localized_names(cls, value: str, info: ValidationInfo) -> str:
+        # The name may be absent when its own validation failed.
+        return normalize_missing_text(value) or info.data.get("name", "")
 
 
 class ExaminationCatalogDTO(LocalizedCatalogItem):

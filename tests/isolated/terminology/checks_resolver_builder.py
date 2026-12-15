@@ -168,7 +168,11 @@ def test_builder_explicit_historical_location(storage):
         "star_upper_gi", "0.1.1.post1"
     )
     assert loc.version == "0.1.1.post1"
-    assert loc.modules_root.parts[-3:] == ("versions", "star_upper_gi", "0.1.1.post1")
+    assert loc.modules_root.parts[-3:] == (
+        "release_archive",
+        "star_upper_gi",
+        "0.1.1.post1",
+    )
 
 
 def test_package_provider_cannot_be_written_before_hydration(storage):

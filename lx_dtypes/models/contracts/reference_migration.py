@@ -28,6 +28,7 @@ from pydantic import Field, model_validator
 from lx_dtypes.factories.literals import normalize_missing_text
 from lx_dtypes.models.contracts.json_types import JsonValue
 from lx_dtypes.models.contracts.reference_catalog import CatalogIdentity, ReferenceKind
+from lx_dtypes.models.data_categories import DataCategory
 from lx_dtypes.models.model import FrozenContractModel
 from lx_dtypes.utils.study_setup_yaml import parse_setup_yaml
 
@@ -307,7 +308,7 @@ def load_reference_migrations(path: Path | None = None) -> ReferenceMigrationCat
         path
         if path is not None
         else files("lx_dtypes").joinpath(
-            "data", "migrations", REFERENCE_MIGRATIONS_FILE
+            "data", *DataCategory.MIGRATIONS.parts, REFERENCE_MIGRATIONS_FILE
         )
     )
     return ReferenceMigrationCatalog.model_validate(

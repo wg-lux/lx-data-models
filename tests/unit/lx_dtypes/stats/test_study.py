@@ -368,9 +368,7 @@ def test_shipped_coloreg_r0_plan_evaluates_linked_polyp_size() -> None:
     from lx_dtypes.models.interface.DataLoader import DataLoader
 
     setup = StudySetupDefinition.model_validate(
-        yaml.safe_load(
-            Path("lx_dtypes/data/study_metadata/coloreg_resection.yml").read_text()
-        )
+        yaml.safe_load(Path("lx_dtypes/data/studies/coloreg_resection.yml").read_text())
     )
     definition = next(
         cohort for cohort in setup.cohorts if cohort.definition_id == "coloreg_r0"

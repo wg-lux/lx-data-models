@@ -127,15 +127,23 @@ The runtime directory has this layout:
         <source-tree-digest>/
             origin.json
             data/
-                <module>/
-                    config.yaml
-                    ...
-                ...
+                catalog.json
+                terminology/<module>/config.yaml
+                reference_data/<module>/config.yaml
+                report_templates/<module>/config.yaml
+                release_archive/<module>/<version>/...
     terminology-packages/
         ...
 ```
 
-The shipped tree's internal layout, including versioned subdirectories, is preserved. Registry entries identify the actual input roots; callers must not infer a module's location by concatenating its name to the runtime root.
+New registry copies contain the catalogue, current package trees and retained
+releases. The source digest covers these files. Standalone study documents,
+form choices, spreadsheet suggestions, migration rules and video masks stay
+with their own loaders. The {download}`resource guide <../../lx_dtypes/data/README.md>`
+lists each resource and its deployment channels.
+Editing a cohort does not rewrite a registered package. Older working copies
+can contain additional files and remain in place. Resolve the actual input
+roots from registry entries instead of constructing paths from module names.
 
 **The source and runtime directory must not overlap:** neither may equal or contain the other. Shipped package data is the initialization source, not the writable application directory.
 

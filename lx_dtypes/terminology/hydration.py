@@ -28,7 +28,13 @@ from lx_dtypes.knowledge_bases import (
     knowledge_base_content_sha256,
     registered_digest_remediation,
 )
-from lx_dtypes.models.interface.data_roots import module_search_root, package_data_root
+from lx_dtypes.models.interface.data_roots import (
+    PACKAGE_CATEGORIES,
+    REGISTRY_DIRECTORIES,
+    RETAINED_RELEASES_DIRECTORY,
+    module_search_root,
+    package_data_root,
+)
 from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     clear_knowledge_base_resolver_caches,
@@ -43,6 +49,8 @@ def _module_relative_path(descriptor: PackagedKnowledgeBase) -> Path:
     if resource.parts[0] != "data" or len(resource.parts) < 2:
         raise ValueError("Shipped modules must be located beneath lx_dtypes/data")
     relative = Path(*resource.parts[1:])
+    if relative.parts[0] not in REGISTRY_DIRECTORIES:
+        raise ValueError(f"Unexpected shipped package location: {relative}")
     if relative.name != descriptor.module_name:
         raise ValueError("Shipped module directory must match its module name")
     return relative
@@ -56,7 +64,12 @@ def _files(root: Path) -> list[Path]:
         if path.is_symlink():
             raise ValueError(f"Hydration source must not contain symlinks: {path}")
         if path.is_file():
-            paths.append(path)
+            relative = path.relative_to(root)
+            if (
+                relative == Path("catalog.json")
+                or relative.parts[0] in REGISTRY_DIRECTORIES
+            ):
+                paths.append(path)
         elif not path.is_dir():
             raise ValueError(f"Unsupported hydration source entry: {path}")
     return paths
@@ -119,12 +132,15 @@ def _needs_copy(
         inputs = raw.get("input_dirs", [])
     # Migrate an explicit path into THIS installation's shipped data only.
     # Other filesystem sources, including older hydrated trees, stay authoritative.
-    expected = (source / _module_relative_path(descriptor)).parent
-    expected_roots = {expected}
-    if expected in {source / "terminology", source / "report_templates"}:
-        # Before the layout split, current packages were direct children of
-        # data/. Preserve migration of registries pointing at that exact root.
-        expected_roots.update({source, source / "terminology"})
+    relative = _module_relative_path(descriptor)
+    expected = (source / relative).parent
+    # Any retained version may once have been the default. Old registries
+    # can point at the installation's shared root or its package category.
+    expected_roots = {expected, source, *(source / name for name in PACKAGE_CATEGORIES)}
+    if relative.parts[0] == RETAINED_RELEASES_DIRECTORY:
+        # Both previous archive layouts may still be pinned by the host.
+        legacy = Path("versions", *relative.parent.parts[1:])
+        expected_roots.update({source / legacy, source / "terminology" / legacy})
     return (
         len(inputs) == 1
         and Path(inputs[0]).is_absolute()

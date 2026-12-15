@@ -49,6 +49,13 @@ def test_actual_shipped_tree_copied_and_all_catalog_versions_load(seed):
         d.verified_resource_directory()  # original bytes still match the catalog
     data = next((seed / "shipped").iterdir()) / "data"
     assert _tree_digest(data) == _tree_digest(package_data_root())
+    assert {item.name for item in data.iterdir()} == {
+        "catalog.json",
+        "terminology",
+        "reference_data",
+        "report_templates",
+        "release_archive",
+    }
     assert (data / "terminology/lx_units/config.yaml").is_file()
 
 

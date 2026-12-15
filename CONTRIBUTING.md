@@ -47,7 +47,7 @@ participation to keep the community safe and productive.
 
    ```bash
    git fetch upstream
-   git rebase upstream/develop
+   git rebase upstream/prototype
    ```
 
 ## Development Workflow
@@ -117,7 +117,7 @@ The development environment includes the documentation dependencies.
    uv run python scripts/lint_structure.py
    ```
 2. Update `CHANGELOG.md` under `Unreleased` for user-visible changes.
-3. Push your branch and open a pull request against `wg-lux:develop`. See the
+3. Push your branch and open a pull request against `wg-lux:prototype`. See the
    [branching strategy](BRANCHING.md).
 4. Describe the problem, resulting behavior, and checks run in the PR template.
    Include any failures or checks you could not run.

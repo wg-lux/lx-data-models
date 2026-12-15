@@ -64,6 +64,7 @@ REVIEWED_KINDS = {
     ("coloreg", "0.2.0"): "report_templates",
     ("coloreg", "0.3.0"): "report_templates",
     ("coloreg", "0.3.1"): "report_templates",
+    ("coloreg", "0.3.2"): "report_templates",
     ("mst_3_0", "3.0.0"): "report_templates",
     ("star_upper_gi", "0.1.2"): "report_templates",
     ("star_upper_gi", "0.1.1.post1"): "report_templates",
@@ -72,12 +73,18 @@ REVIEWED_KINDS = {
     ("polyp_size_category", "1.0.0"): "terminology",
     ("polyp_size_category", "2.0.0"): "terminology",
     ("coloreg_terminology", "0.3.0"): "terminology",
+    ("coloreg_terminology", "0.3.1"): "terminology",
     ("mst_3_0_terminology", "3.0.0"): "terminology",
     ("report_template_examples_terminology", "0.1.1"): "terminology",
     ("star_upper_gi_terminology", "0.1.2"): "terminology",
     ("endoreg_reference", "1.0.0"): "application_data",
     ("endoreg_reference", "1.1.0"): "application_data",
     ("endoreg_reference", "2.0.0"): "application_data",
+    ("endoreg_reference", "3.0.0"): "application_data",
+    ("endoreg_host", "1.0.0"): "application_data",
+    ("endoreg_annotations", "1.0.0"): "application_data",
+    ("endoreg_clinical_reference", "1.0.0"): "application_data",
+    ("endoreg_green_endoscopy", "1.1.0"): "application_data",
     ("endoreg_workforce", "1.0.0"): "application_data",
     ("endoreg_green_endoscopy", "1.0.0"): "application_data",
     ("DGVS_Terminology", "0.1.0"): "terminology",
@@ -850,14 +857,16 @@ def test_reporting_packages_coexist_with_application_reference_ownership(
     entry: PackagedKnowledgeBase,
 ) -> None:
     from lx_dtypes.package_kinds import application_clinical_catalog_records
+    from tests.fixtures.lx_dtypes.models.interface import retained_release_warnings
 
     # Load each exact dependency closure independently; a merged search path must
     # never substitute another version of a terminology dependency.
-    reporting = load_knowledge_base(
-        entry.module_name,
-        version=entry.version,
-        input_dirs=[entry.installed_data_root()],
-    )
+    with retained_release_warnings(entry.module_name, entry.version):
+        reporting = load_knowledge_base(
+            entry.module_name,
+            version=entry.version,
+            input_dirs=[entry.installed_data_root()],
+        )
     base_entry = get_packaged_knowledge_base("endoreg_reference")
     base = load_knowledge_base(
         base_entry.module_name,

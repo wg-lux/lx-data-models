@@ -5,9 +5,11 @@ from typing import get_args
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
 from lx_dtypes.models.contracts.application_settings import AnnotationProfession
 from lx_dtypes.models.contracts.cohort_definition import CohortDefinition
 from lx_dtypes.models.contracts.document_type import DocumentType
+from lx_dtypes.models.contracts.reference_catalog import GenderAliasReference
 from lx_dtypes.models.contracts.study_analysis import (
     StudyAnalysisDefinition,
     StudyCategorical,
@@ -35,10 +37,23 @@ from lx_dtypes.models.meta.SensitiveMeta import SensitiveMeta
 from lx_dtypes.utils.study_setup_yaml import parse_setup_yaml
 
 
+def test_patient_choices_preserve_archived_gender_spellings() -> None:
+    release = get_packaged_knowledge_base("endoreg_reference", "1.1.0")
+    archived = load_knowledge_base(
+        release.module_name,
+        version=release.version,
+        input_dirs=[release.installed_data_root()],
+    )
+    vocabulary = load_study_vocabulary()
+    for alias in archived.reference_catalog["gender_alias"].payload.records:
+        assert isinstance(alias, GenderAliasReference)
+        assert vocabulary.resolve("gender", alias.name) == alias.gender.name
+
+
 def test_catalogue_genders_and_document_types() -> None:
     vocabulary = load_study_vocabulary()
     reference = load_knowledge_base(
-        "endoreg_reference", version="2.0.0", input_dirs=[package_data_root()]
+        "endoreg_host", version="1.0.0", input_dirs=[package_data_root()]
     )
     genders = {
         record.name for record in reference.reference_catalog["gender"].payload.records

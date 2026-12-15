@@ -8,7 +8,7 @@ This page is the canonical endpoint and linkage specification for the
 | --- | --- |
 | Terminology | `coloreg@0.3.0` |
 | Report template | `coloreg_colonoscopy@2.0.0` |
-| Study document | [`lx_dtypes/data/study_metadata/coloreg_resection.yml`](../../lx_dtypes/data/study_metadata/coloreg_resection.yml) |
+| Study document | [`lx_dtypes/data/studies/coloreg_resection.yml`](../../lx_dtypes/data/studies/coloreg_resection.yml) |
 
 The study document holds the four authored hypotheses and the executable
 analysis definitions. This page explains what they mean. Cohort authorization

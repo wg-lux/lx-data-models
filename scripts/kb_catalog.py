@@ -9,7 +9,7 @@ This tool diagnoses the catalog and performs the two edits maintainers need:
     retained-release pins and the retained layout. Prints a fix for each problem.
 ``new-version MODULE NEW_VERSION``
     Retain the committed bytes of the current default release (and the
-    dependency modules it loads) under ``data/terminology/versions/``, bump the
+    dependency modules it loads) under ``data/release_archive/``, bump the
     live ``config.yaml`` to ``NEW_VERSION`` and update the catalog and pins.
     Working-tree edits stay in the live directory and become the new version.
 ``refresh-digest MODULE``
@@ -43,12 +43,15 @@ from lx_dtypes.knowledge_bases import (
     PackagedKnowledgeBaseCatalog,
     knowledge_base_content_sha256,
 )
-from lx_dtypes.models.interface.data_roots import module_search_root
+from lx_dtypes.models.interface.data_roots import (
+    RETAINED_RELEASES_DIRECTORY,
+    module_search_root,
+)
 from lx_dtypes.models.interface.DataLoader import DataLoader
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = PurePosixPath("lx_dtypes/data/catalog.json")
-VERSIONS_PATH = PurePosixPath("lx_dtypes/data/terminology/versions")
+ARCHIVE_PATH = CATALOG_PATH.parent / RETAINED_RELEASES_DIRECTORY
 PINS_PATH = PurePosixPath("tests/fixtures/lx_dtypes/retained_release_bundles.json")
 RELEASE_GUIDE = "docs/guides/terminology-releases.md"
 TOOL = "uv run python scripts/kb_catalog.py"
@@ -174,7 +177,7 @@ def identity(entry: CatalogEntry) -> str:
 
 
 def retained_resource_root(module_name: str, version: str) -> str:
-    return f"data/terminology/versions/{module_name}/{version}/{module_name}"
+    return f"data/{RETAINED_RELEASES_DIRECTORY}/{module_name}/{version}/{module_name}"
 
 
 def bundle_digest(bundle_root: Path) -> str:
@@ -306,8 +309,7 @@ def _check_release(
         else:
             report.add(
                 "WARN",
-                message + " This version is not committed yet, so it is still a "
-                "draft.",
+                message + " This version is not committed yet, so it is still a draft.",
                 f"After reviewing the edits run `{TOOL} refresh-digest {module_name}`.",
             )
 
@@ -353,7 +355,7 @@ def _check_retained(
             "FAIL",
             f"No bundle pin in {PINS_PATH}; its snapshotted dependencies are "
             "unprotected.",
-            f"Add \"{report.identity}\": \"{bundle_digest(bundle_root)}\" after "
+            f'Add "{report.identity}": "{bundle_digest(bundle_root)}" after '
             "confirming the bundle matches the release that shipped.",
         )
     elif bundle_digest(bundle_root) != pinned:
@@ -368,10 +370,16 @@ def _check_retained(
 
 def print_status(reports: Sequence[ReleaseReport], *, verbose: bool) -> int:
     failures = sum(
-        1 for report in reports for problem in report.problems if problem.severity == "FAIL"
+        1
+        for report in reports
+        for problem in report.problems
+        if problem.severity == "FAIL"
     )
     warnings_count = sum(
-        1 for report in reports for problem in report.problems if problem.severity == "WARN"
+        1
+        for report in reports
+        for problem in report.problems
+        if problem.severity == "WARN"
     )
     for report in reports:
         if not report.problems:
@@ -513,7 +521,9 @@ def _files_mentioning(root: Path, needle: str, exclude: Path) -> tuple[str, ...]
     for path in sorted(root.rglob("*")):
         if path == exclude or path.suffix.lower() not in {".yaml", ".yml"}:
             continue
-        if re.search(rf"(?<![\w.]){re.escape(needle)}(?![\w.])", path.read_text("utf-8")):
+        if re.search(
+            rf"(?<![\w.]){re.escape(needle)}(?![\w.])", path.read_text("utf-8")
+        ):
             hits.append(path.relative_to(root).as_posix())
     return tuple(hits)
 
@@ -547,7 +557,7 @@ def new_version(
             f"Live directory {repo.repo_path(live_dir)} is not named {module_name}; "
             f"retain this release by hand following {RELEASE_GUIDE}."
         )
-    retained_root = repo.root / VERSIONS_PATH / module_name / old
+    retained_root = repo.root / ARCHIVE_PATH / module_name / old
     if retained_root.exists():
         raise CatalogToolError(
             f"{repo.repo_path(retained_root)} already exists. Remove a partial "

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
 from lx_dtypes.models.contracts.package_snapshot import (
     PackageSnapshot,
     build_package_snapshot,
@@ -169,6 +170,7 @@ def test_coloreg_package_preserves_aliased_reference_metadata() -> None:
     "module,version",
     [
         ("coloreg", "0.3.1"),
+        ("coloreg", "0.3.2"),
         ("dgvs_reporting", "0.2.0"),
         ("mst_3_0", "3.0.0"),
         ("report_template_examples", "0.1.1"),
@@ -179,6 +181,8 @@ def test_reporting_snapshots_preserve_strict_guideline_dates(
     module: str, version: str
 ) -> None:
     root = Path(str(files("lx_dtypes").joinpath("data")))
+    if (module, version) == ("coloreg", "0.3.1"):
+        root = get_packaged_knowledge_base(module, version).installed_data_root()
     kb = DataLoader(input_dirs=[root]).load_knowledge_base(module)
     assert kb.config.version == version
     snapshot = build_package_snapshot(kb)
