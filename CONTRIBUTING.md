@@ -47,7 +47,7 @@ participation to keep the community safe and productive.
 
    ```bash
    git fetch upstream
-   git rebase upstream/main
+   git rebase upstream/develop
    ```
 
 ## Development Workflow
@@ -117,7 +117,8 @@ The development environment includes the documentation dependencies.
    uv run python scripts/lint_structure.py
    ```
 2. Update `CHANGELOG.md` under `Unreleased` for user-visible changes.
-3. Push your branch and open a pull request against `wg-lux:main`.
+3. Push your branch and open a pull request against `wg-lux:develop`. See the
+   [branching strategy](BRANCHING.md).
 4. Describe the problem, resulting behavior, and checks run in the PR template.
    Include any failures or checks you could not run.
 5. Work with reviewers to resolve feedback.
@@ -150,8 +151,8 @@ setup templates, migrations, and `py.typed` remain part of the library.
    This checks archive boundaries, migration and terminology integrity, report
    templates, and metadata. CI runs the same checks before release. Only use the
    two artifacts for the intended version; `dist/` can contain older builds.
-4. Commit the reviewed release changes, tag that commit with `vX.Y.Z`, and push
-   the tag. Publish its GitHub release to trigger the `Publish` workflow.
+4. Merge the reviewed release pull request into `main`, tag the merge commit
+   with `vX.Y.Z`, and push the tag. Publish its GitHub release to trigger the `Publish` workflow.
 5. The workflow builds and checks a CPython 3.12 manylinux x86-64 wheel,
    then uses the protected `testpypi` and `pypi` environments and Trusted Publishers.
    Manual dispatch publishes to TestPyPI only.
