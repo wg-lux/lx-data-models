@@ -10,6 +10,7 @@ from email.parser import BytesParser
 from pathlib import Path
 from zipfile import ZipFile
 
+from packaging.markers import Marker
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
@@ -43,6 +44,23 @@ def scripts(wheel: ZipFile) -> dict[str, str]:
     return dict(config["console_scripts"])
 
 
+def verify_dependencies(
+    dependencies: list[str], extras: dict[str, list[str]], requires_dist: list[str]
+) -> None:
+    """Check that packaging preserves runtime and optional dependency bounds."""
+    expected = {Requirement(item) for item in dependencies}
+    for extra, items in extras.items():
+        for item in items:
+            requirement = Requirement(item)
+            condition = f'extra == "{extra}"'
+            if requirement.marker:
+                condition = f"({requirement.marker}) and {condition}"
+            requirement.marker = Marker(condition)
+            expected.add(requirement)
+    actual = {Requirement(item) for item in requires_dist}
+    assert actual == expected, (expected - actual, actual - expected)
+
+
 def verify(wheel_path: Path, previous_path: Path | None) -> None:
     tracked_paths = subprocess.check_output(
         ["git", "ls-files", "-z", "--", "lx_dtypes", "lx_kb_lint.py"], cwd=ROOT
@@ -63,6 +81,11 @@ def verify(wheel_path: Path, previous_path: Path | None) -> None:
         assert metadata["Name"] == project["name"]
         assert SpecifierSet(metadata["Requires-Python"]) == SpecifierSet(
             project["requires-python"]
+        )
+        verify_dependencies(
+            project["dependencies"],
+            project.get("optional-dependencies", {}),
+            metadata.get_all("Requires-Dist", []),
         )
         if previous_path is not None:
             with ZipFile(previous_path) as previous:

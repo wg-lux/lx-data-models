@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.9.1] - Unreleased
+## [0.9.2] - Unreleased
 
 ### Upgrade notes
 
@@ -13,6 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`KeyError`) from an unpublished or unready one (`ReportTemplateStatusError`,
   a `ValueError` subclass). The public report endpoints still return HTTP 404
   when a published template is unavailable.
+
+### Fixed
+
+- Limit the `dev` extra to `pytest-django` before 4.13 so the settings fixture
+  used by the Django and package tests remains importable.
+- Limit `pandera` to versions before 0.31. Newer versions reject valid
+  DataFrame exports, so a fresh install of 0.9.1 could fail on export.
+
+## [0.9.1] - 2026-12-15
+
+### Upgrade notes
 
 - Host catalogues moved from `data/terminology/` to `data/reference_data/`.
   Retained bundles moved from `data/terminology/versions/` or `data/versions/` to `data/release_archive/`.

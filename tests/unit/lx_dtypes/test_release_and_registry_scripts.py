@@ -466,3 +466,22 @@ def test_wheel_platform_check_rejects_host_linux_tag() -> None:
         verify_wheel_platform_tags(
             [Path("lx_dtypes-0.8.0-cp312-cp312-linux_x86_64.whl")]
         )
+
+
+def test_wheel_preserves_runtime_and_development_bounds() -> None:
+    from scripts.verify_wheel import verify_dependencies
+
+    runtime = ["pandera[pandas]>=0.27,<0.31"]
+    extras = {"dev": ["pytest-django>=4.11.1,<4.13"]}
+    wheel = [
+        "pandera[pandas]<0.31,>=0.27",
+        'pytest-django<4.13,>=4.11.1; extra == "dev"',
+    ]
+    verify_dependencies(runtime, extras, wheel)
+    for index, incorrect in enumerate(
+        ["pandera[pandas]>=0.27", "pytest-django<4.13,>=4.11.1"]
+    ):
+        changed = wheel.copy()
+        changed[index] = incorrect
+        with pytest.raises(AssertionError):
+            verify_dependencies(runtime, extras, changed)
