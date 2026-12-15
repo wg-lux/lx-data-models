@@ -286,7 +286,12 @@ def _evaluate_occurrences(
                     else "missing_required_reference"
                 )
                 key = code
-                args = {**labels, "requirements": ", ".join(missing or references)}
+                other = [
+                    token
+                    for token in references
+                    if not token.startswith("classification:")
+                ]
+                args = {**labels, "requirements": ", ".join([*missing, *other])}
                 details["missing_classifications"] = missing
             elif kind == "classification":
                 assert classification is not None
@@ -401,13 +406,13 @@ def _build_classification_hint(
     )
     if choice_names:
         hint["choice_names"] = choice_names
-    if descriptor_types:
-        hint["descriptor_types"] = descriptor_types
         descriptor_free = _descriptor_free_choice_names(
             classification_choices, choice_names
         )
         if descriptor_free:
             hint["descriptor_free_choice_names"] = descriptor_free
+    if descriptor_types:
+        hint["descriptor_types"] = descriptor_types
     if allows_multiple:
         hint["allows_multiple"] = True
     return hint

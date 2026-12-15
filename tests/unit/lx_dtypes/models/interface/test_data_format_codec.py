@@ -361,3 +361,8 @@ def test_xml_preserves_valid_boundary_characters() -> None:
         _escape("\t\n\r \ud7ff\ue000\ufffd\U00010000", attribute=False)
         == "\t\n&#13; \ud7ff\ue000\ufffd\U00010000"
     )
+
+
+def test_tsv_refuses_stray_carriage_return_inside_cell() -> None:
+    with pytest.raises(DataFormatError, match="carriage return"):
+        load_records(Measurement, b"code\tscore\na\t1\rb\t2\n", "tsv")

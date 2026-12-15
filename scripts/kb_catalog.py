@@ -32,6 +32,7 @@ import sys
 import tarfile
 import tempfile
 import warnings
+from contextlib import ExitStack
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -190,7 +191,7 @@ def _config_identity(module_dir: Path) -> tuple[str, str] | None:
     config_path = module_dir / "config.yaml"
     if not config_path.is_file():
         return None
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    raw = yaml.load(config_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     if not isinstance(raw, dict):
         return None
     return str(raw.get("name")), str(raw.get("version"))
@@ -507,7 +508,7 @@ def _stage_bundle(sources: Sequence[Path], destination: Path) -> None:
 def _bump_config_version(config_path: Path, old: str, new: str) -> str:
     text = config_path.read_text(encoding="utf-8")
     pattern = VERSION_LINE_RE.format(old=re.escape(old))
-    updated, count = re.subn(pattern, rf"\g<1>\g<2>{new}\g<2>\g<3>", text)
+    updated, count = re.subn(pattern, lambda m: m[1] + json.dumps(new) + m[3], text)
     if count != 1:
         raise CatalogToolError(
             f"Expected exactly one `version: {old}` line in {config_path}; found "
@@ -521,9 +522,11 @@ def _files_mentioning(root: Path, needle: str, exclude: Path) -> tuple[str, ...]
     for path in sorted(root.rglob("*")):
         if path == exclude or path.suffix.lower() not in {".yaml", ".yml"}:
             continue
-        if re.search(
-            rf"(?<![\w.]){re.escape(needle)}(?![\w.])", path.read_text("utf-8")
-        ):
+        try:
+            text = path.read_text("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CatalogToolError(f"{path} is not valid UTF-8") from exc
+        if re.search(rf"(?<![\w.]){re.escape(needle)}(?![\w.])", text):
             hits.append(path.relative_to(root).as_posix())
     return tuple(hits)
 
@@ -564,7 +567,7 @@ def new_version(
             "earlier attempt or inspect it before retrying."
         )
 
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory(dir=repo.root) as scratch:
         source_root = _source_tree(repo, from_ref, Path(scratch))
         source_dir = source_root / "lx_dtypes" / str(entry["resource_root"])
         if not (source_dir / "config.yaml").is_file():
@@ -602,42 +605,67 @@ def new_version(
         bumped_config = _bump_config_version(config_path, old, new)
         mentions = _files_mentioning(live_dir, old, exclude=config_path)
 
+        pending = Repository(Path(scratch) / "pending")
+        live_copy = pending.module_dir(entry)
+        shutil.copytree(live_dir, live_copy)
+        pending_config = live_copy / "config.yaml"
+        pending_config.write_text(bumped_config, encoding="utf-8")
+        new_digest = knowledge_base_content_sha256(live_copy)
+
+        plan = NewVersionPlan(
+            module_name=module_name,
+            old_version=old,
+            new_version=new,
+            retained_root=retained_root,
+            copied_dirs=tuple(source.name for source in sources),
+            files_mentioning_old_version=mentions,
+            new_digest=new_digest,
+            bundle_digest=retained_bundle_digest,
+        )
         if dry_run:
-            original = config_path.read_text(encoding="utf-8")
-            config_path.write_text(bumped_config, encoding="utf-8")
-            try:
-                new_digest = knowledge_base_content_sha256(live_dir)
-            finally:
-                config_path.write_text(original, encoding="utf-8")
-        else:
-            retained_root.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(staged, retained_root)
-            config_path.write_text(bumped_config, encoding="utf-8")
-            new_digest = knowledge_base_content_sha256(live_dir)
+            return plan
 
-    plan = NewVersionPlan(
-        module_name=module_name,
-        old_version=old,
-        new_version=new,
-        retained_root=retained_root,
-        copied_dirs=tuple(source.name for source in sources),
-        files_mentioning_old_version=mentions,
-        new_digest=new_digest,
-        bundle_digest=retained_bundle_digest,
-    )
-    if dry_run:
-        return plan
+        index = entries.index(entry)
+        retained_entry: CatalogEntry = {
+            **entry,
+            "resource_root": retained_resource_root(module_name, old),
+            "default": False,
+        }
+        new_entry: CatalogEntry = {
+            **entry,
+            "version": new,
+            "content_sha256": new_digest,
+        }
+        entries[index : index + 1] = [new_entry, retained_entry]
+        pending.write_catalog(payload, entries)
+        pending.write_pins({**pins, old_identity: retained_bundle_digest})
 
-    index = entries.index(entry)
-    retained_entry: CatalogEntry = {
-        **entry,
-        "resource_root": retained_resource_root(module_name, old),
-        "default": False,
-    }
-    new_entry: CatalogEntry = {**entry, "version": new, "content_sha256": new_digest}
-    entries[index : index + 1] = [new_entry, retained_entry]
-    repo.write_catalog(payload, entries)
-    repo.write_pins({**pins, old_identity: retained_bundle_digest})
+        # All writes and validation are complete. Replace each path on the
+        # same filesystem and undo earlier replacements on a later failure.
+        with ExitStack() as rollback:
+            for replacement, target in (
+                (staged, retained_root),
+                (pending_config, config_path),
+                (pending.catalog_path, repo.catalog_path),
+                (pending.pins_path, repo.pins_path),
+            ):
+                for parent in reversed(target.parents):
+                    if not parent.exists():
+                        parent.mkdir()
+                        rollback.callback(parent.rmdir)
+                if replacement == staged:
+                    replacement.rename(target)
+                    rollback.callback(target.rename, replacement)
+                    continue
+                backup = Path(scratch) / target.name
+                if target.exists():
+                    shutil.copy2(target, backup)
+                replacement.replace(target)
+                if backup.exists():
+                    rollback.callback(backup.replace, target)
+                else:
+                    rollback.callback(target.unlink)
+            rollback.pop_all()
     return plan
 
 
@@ -786,7 +814,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             print(f"{release}: catalog digest {old[:12]}… -> {new[:12]}…")
         return 0
-    except CatalogToolError as exc:
+    except (CatalogToolError, UnicodeDecodeError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

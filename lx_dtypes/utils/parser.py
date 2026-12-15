@@ -88,16 +88,22 @@ def _yaml_error_with_location(file_path: Path, exc: yaml.YAMLError) -> ValueErro
     return ValueError(f"{file_path}:1:1: {exc}")
 
 
-def _reject_duplicate_keys(node: yaml.Node, visited: set[int]) -> None:
+def _reject_duplicate_keys(
+    node: yaml.Node, visited: set[int], loader: yaml.SafeLoader
+) -> None:
     # Aliases may share nodes or form cycles.
     if id(node) in visited:
         return
     visited.add(id(node))
     if isinstance(node, yaml.MappingNode):
-        seen: set[tuple[str, str]] = set()
+        seen: set[object] = set()
         for key, value in node.value:
             if isinstance(key, yaml.ScalarNode):
-                identity = (key.tag, key.value)
+                identity = (
+                    (key.tag, key.value)
+                    if key.tag in {"tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"}
+                    else loader.construct_object(key)
+                )
                 if identity in seen:
                     raise yaml.constructor.ConstructorError(
                         "while constructing a mapping",
@@ -106,11 +112,11 @@ def _reject_duplicate_keys(node: yaml.Node, visited: set[int]) -> None:
                         key.start_mark,
                     )
                 seen.add(identity)
-            _reject_duplicate_keys(key, visited)
-            _reject_duplicate_keys(value, visited)
+            _reject_duplicate_keys(key, visited, loader)
+            _reject_duplicate_keys(value, visited, loader)
     elif isinstance(node, yaml.SequenceNode):
         for child in node.value:
-            _reject_duplicate_keys(child, visited)
+            _reject_duplicate_keys(child, visited, loader)
 
 
 def _parse_yaml_document(
@@ -137,7 +143,7 @@ def _parse_yaml_document_pyyaml(
         composed = loader.get_single_node()
         if composed is None:
             return None, None
-        _reject_duplicate_keys(composed, set())
+        _reject_duplicate_keys(composed, set(), loader)
         locations = None
         if isinstance(composed, yaml.SequenceNode):
             locations = tuple(

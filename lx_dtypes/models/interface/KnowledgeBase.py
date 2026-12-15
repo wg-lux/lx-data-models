@@ -232,7 +232,6 @@ class ReportTemplateConceptWarning(UserWarning):
     def __init__(
         self,
         message: str,
-        *,
         source_file: Path,
         line: int,
         column: int,
@@ -244,6 +243,17 @@ class ReportTemplateConceptWarning(UserWarning):
         self.column = column
         self.definitions = definitions
 
+    def __reduce__(
+        self,
+    ) -> tuple[type["ReportTemplateConceptWarning"], tuple[object, ...]]:
+        return type(self), (
+            str(self),
+            self.source_file,
+            self.line,
+            self.column,
+            self.definitions,
+        )
+
 
 class KnowledgeBaseDDict(AppBaseModelUUIDTagsDataDict):
     time_reference: dict[str, TimeReferenceDataDict]
@@ -251,7 +261,7 @@ class KnowledgeBaseDDict(AppBaseModelUUIDTagsDataDict):
     study_preset: dict[str, StudyPresetDataDict]
     reference_catalog: dict[str, ReferenceCatalogDataDict]
     center_employee_list: dict[str, CenterEmployeeListDataDict]
-    config: KnowledgeBaseConfig
+    config: dict[str, object]
     citation: dict[str, CitationDataDict]
     classification: dict[str, ClassificationDataDict]
     classification_type: dict[str, ClassificationTypeDataDict]

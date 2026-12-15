@@ -17,7 +17,7 @@ from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
 from lx_dtypes.models.knowledge_base import knowledge_base_models_lookup
 from lx_dtypes.utils.parser import (
     CLINICAL_CONCEPT_MODELS,
-    _reject_duplicate_keys,
+    _parse_yaml_document_pyyaml,
     camel_to_snake,
     normalize_model_name,
 )
@@ -109,10 +109,7 @@ def _discover_yaml_files_from_module_config(
 
     raw_text = config_path.read_text(encoding="utf-8")
     try:
-        node = yaml.compose(raw_text)
-        if node is not None:
-            _reject_duplicate_keys(node, set())
-        loaded = yaml.safe_load(raw_text)
+        loaded, _ = _parse_yaml_document_pyyaml(raw_text)
     except yaml.YAMLError as exc:
         problem_mark = getattr(exc, "problem_mark", None)
         line = int(problem_mark.line) + 1 if problem_mark is not None else 1

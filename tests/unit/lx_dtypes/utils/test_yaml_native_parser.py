@@ -12,6 +12,7 @@ import struct
 from pathlib import Path
 
 import pytest
+import yaml
 
 from lx_dtypes import _rust_core
 from lx_dtypes.models.interface.data_roots import package_data_root
@@ -66,7 +67,7 @@ NATIVE_DOCUMENTS = [
     "- k: [yes, No, on, OFF, ~, null, '', 'yes', \"1\", 09, 0o7, 1_000]\n",
     "- k: [2024-02-03, 2001-12-14t21:59:43.10-05:00, 2001-12-15 2:59:43.1Z]\n",
     "- k: 123456789012345678901234567890123456789\n",
-    "- {a: 1, '1': x, 1: y, true: z}\n",
+    "- {a: 1, '1': x, 1: y, false: z}\n",
     "- k: |\n    literal\n     block\n  j: >-\n    folded\n    text\n",
     '- "esc \\x41 \\u00e9 \\U0001F600 \\N \\_ \\e \\0 \\/"\n',
     "- 'it''s'\n- multi\n  line\n\n  plain\n",
@@ -147,3 +148,14 @@ def test_located_items_keep_pyyaml_error_positions(tmp_path: Path) -> None:
     path.write_text("- model: unit\n-   - not a mapping\n", encoding="utf-8")
     with pytest.raises(TypeError, match=r"items\.yaml:2:5: Each item"):
         _load_yaml_items_with_locations(path)
+
+
+@pytest.mark.parametrize(
+    "keys", [("yes", "true"), ("1", "0x1"), ("null", "~"), ("1", "true")]
+)
+def test_equal_mapping_keys_cannot_overwrite_values(keys: tuple[str, str]) -> None:
+    text = f"{keys[0]}: first\n{keys[1]}: second\n"
+    assert _rust_core.yaml_parse_document(text) is None
+    with pytest.raises(yaml.YAMLError, match="Duplicate YAML mapping key") as error:
+        _parse_yaml_document(text)
+    assert "line 2" in str(error.value)

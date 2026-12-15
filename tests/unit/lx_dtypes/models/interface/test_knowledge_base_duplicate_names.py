@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pickle
 from pathlib import Path
 
 import pytest
@@ -179,8 +180,11 @@ def test_reporting_warning_remains_an_error_under_strict_filters(
     config.normalize_data_paths(path)
     with pytest.raises(
         ReportTemplateConceptWarning, match="2 clinical concept definitions"
-    ):
+    ) as error:
         KnowledgeBase.create_from_config(config)
+    restored = pickle.loads(pickle.dumps(error.value))
+    assert str(restored) == str(error.value)
+    assert [item.line for item in restored.definitions] == [1, 3]
 
 
 def test_failed_import_does_not_partially_mutate_knowledge_base(tmp_path: Path) -> None:
@@ -248,6 +252,7 @@ def test_inherited_reporting_warns_only_for_local_concepts(
     with pytest.warns(ReportTemplateConceptWarning) as recorded:
         kb = DataLoader(input_dirs=[tmp_path]).load_knowledge_base("study")
     assert len(recorded) == 1
+    assert kb.ddict["config"] == kb.config.model_dump()
     assert "study/records.yml:1:3" in str(recorded[0].message)
     assert "'finding' definition 'custom'" in str(recorded[0].message)
     assert kb.is_reporting_package

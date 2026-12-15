@@ -630,6 +630,9 @@ def _dump_delimited(
 def _read_delimited(text: str, data_format: DataFormat) -> list[list[JsonValue]]:
     separator = data_format.token(SyntaxRole.FIELD_SEPARATOR)
     if not data_format.supports(SyntaxRole.STRING_QUOTE):
+        # A stray CR in an LF/CRLF file can turn cell text into another row.
+        if "\n" in text and "\r" in text.replace("\r\n", ""):
+            raise DataFormatError("Unexpected carriage return in TSV cell")
         # Preserve whitespace and empty fields in real rows, including tabs.
         return [
             cast(list[JsonValue], line.removesuffix("\n").split(separator))

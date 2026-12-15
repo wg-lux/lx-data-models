@@ -281,3 +281,44 @@ def test_status_redirects_a_hand_edited_version_to_new_version(
     fixes = " ".join(problem.fix for problem in _status(repo)[f"{REPORT}@1.0.0"])
 
     assert f"new-version {REPORT} 2.0.0" in fixes
+
+
+def test_new_version_preserves_trailing_zero(repo: kb_catalog.Repository) -> None:
+    module = _module_dir(repo, REPORT)
+    config = module / "config.yaml"
+    config.write_text(config.read_text().replace('"1.0.0"', "1.0.0"))
+    kb_catalog.new_version(repo, REPORT, "1.10")
+    assert kb_catalog._config_identity(module) == (REPORT, "1.10")
+    assert 'version: "1.10"' in config.read_text()
+    config.write_text(config.read_text().replace('"1.10"', "1.10"))
+    assert kb_catalog._config_identity(module) == (REPORT, "1.10")
+
+
+def test_new_version_rolls_back_on_pin_failure(
+    repo: kb_catalog.Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def snapshot() -> dict[Path, bytes]:
+        return {
+            p: p.read_bytes()
+            for p in repo.root.rglob("*")
+            if p.is_file() and ".git" not in p.parts
+        }
+
+    before = snapshot()
+    replace = Path.replace
+
+    def fail_pin(source: Path, target: Path) -> Path:
+        if target == repo.pins_path:
+            raise OSError("pin failure")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail_pin)
+    with pytest.raises(OSError, match="pin failure"):
+        kb_catalog.new_version(repo, REPORT, "1.10")
+    assert snapshot() == before
+
+
+def test_new_version_reports_invalid_encoding(repo: kb_catalog.Repository) -> None:
+    (_module_dir(repo, REPORT) / "broken.yml").write_bytes(b"\xff")
+    with pytest.raises(kb_catalog.CatalogToolError, match="broken.yml.*UTF-8"):
+        kb_catalog.new_version(repo, REPORT, "1.10")

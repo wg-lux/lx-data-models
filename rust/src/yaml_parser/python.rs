@@ -85,10 +85,15 @@ fn to_python<'py>(
         }
         Value::Map(entries) => {
             let dict = PyDict::new(py);
+            let count = entries.len();
             for (key, item) in entries {
                 // Unhashable keys raise here; the caller then uses PyYAML.
                 let key = to_python(py, key, anchors)?;
                 dict.set_item(key, to_python(py, item, anchors)?)?;
+            }
+            // Python may equate distinct YAML keys (e.g. true and 1).
+            if dict.len() != count {
+                return Err(PyValueError::new_err("duplicate YAML mapping key"));
             }
             dict.into_any()
         }

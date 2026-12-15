@@ -531,7 +531,8 @@ def test_classification_data_type_hint_covers_binary_and_non_categorical() -> No
     )
 
 
-def test_findings_runtime_reports_missing_generic_references() -> None:
+@pytest.mark.parametrize("mixed", [False, True])
+def test_findings_runtime_reports_missing_generic_references(mixed: bool) -> None:
     validator = FindingsValidator.model_validate(
         {
             "name": "polyp_requires_context",
@@ -550,6 +551,7 @@ def test_findings_runtime_reports_missing_generic_references() -> None:
                     ],
                     "then_requires": [
                         {"kind": "finding", "name": "bleeding"},
+                        *([{"classification": "lst"}] if mixed else []),
                         {"kind": "intervention", "name": "resection"},
                         {
                             "kind": "unit",
@@ -574,6 +576,11 @@ def test_findings_runtime_reports_missing_generic_references() -> None:
 
     assert result["ok"] is False
     assert result["triggered_occurrences"] == 1
+    if mixed:
+        assert result["issues"][0]["code"] == "missing_required_classification"
+        for label in ("lst", "finding:bleeding", "intervention:resection", "unit:cm"):
+            assert label in result["issues"][0]["message"]
+        return
     assert result["issues"][0]["code"] == "missing_required_reference"
     assert result["issues"][0]["message"].startswith("Erforderliche Angaben fehlen:")
     assert "intervention:resection" in result["issues"][0]["message"]
@@ -893,3 +900,34 @@ def test_relocated_public_apis_preserve_import_identity(
     for name in names:
         assert getattr(legacy_runtime, name) is getattr(owner, name)
         assert getattr(report_template, name) is getattr(owner, name)
+
+
+def test_classification_with_only_descriptor_free_choices() -> None:
+    validator = ClassificationValidator.model_validate(
+        {
+            "name": "check",
+            "finding": "polyp",
+            "classification": "shape",
+            "operator": "exists",
+            "query": {
+                "finding": "polyp",
+                "classification": "shape",
+                "operator": "exists",
+            },
+        }
+    )
+    hint = runtime._build_classification_hint(
+        validator=validator,
+        classifications={
+            "shape": Classification.model_validate(
+                {"name": "shape", "classification_choices": ["flat"]}
+            )
+        },
+        classification_choices={
+            "flat": ClassificationChoice.model_validate(
+                {"name": "flat", "classification_choice_descriptors": []}
+            )
+        },
+        classification_choice_descriptors={},
+    )
+    assert hint.get("descriptor_free_choice_names") == ["flat"]
