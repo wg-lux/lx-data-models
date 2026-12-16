@@ -5,7 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.9.2] - Unreleased
+## [0.9.3] - 2026-12-16
+
+### Fixed
+
+- Reporting contexts no longer return HTTP 409 for installed packages whose
+  templates list findings without `classifications`, such as an earlier
+  `mst_3_0@3.0.0`. Retained registries need no change.
+- The graph of `star_upper_gi@0.1.1.post1` resolves again. Archived templates
+  without a version report the version of their package.
+- YAML and TSV input with ambiguous content is rejected, and validator
+  diagnostics keep their original cause.
+
+## [0.9.2] - 2026-12-15
 
 ### Upgrade notes
 
