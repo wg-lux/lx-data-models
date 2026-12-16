@@ -14,7 +14,9 @@ from pydantic import ValidationError
 from lx_dtypes.django.api import main as api_main
 from lx_dtypes.knowledge_bases import (
     BUILTIN_KNOWLEDGE_BASE_PROVIDER,
+    PackagedKnowledgeBase,
     get_packaged_knowledge_base,
+    list_packaged_knowledge_bases,
 )
 from lx_dtypes.models.contracts.core_concepts import CoreConceptCollection
 from lx_dtypes.models.contracts.json_types import JsonObject
@@ -26,6 +28,7 @@ from lx_dtypes.models.contracts.knowledge_base_graph import (
     build_examination_reporting_context,
     build_knowledge_base_graph_snapshot,
 )
+from lx_dtypes.models.contracts.package_kind import PackageKind
 from lx_dtypes.models.interface.DataLoader import DataLoader
 
 
@@ -628,3 +631,60 @@ def test_direct_indication_results_do_not_mutate_resolver() -> None:
     ]
     with pytest.raises(KeyError):
         resolver.indications_for_examination("unknown")
+
+
+def test_reporting_context_accepts_findings_without_classification_requirements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class LegacyTemplateKb(_GraphKb):
+        def export_report_template(self, name: str) -> dict[str, Any]:
+            return {
+                **_template_payload(name),
+                "version": None,
+                "report_sections": [
+                    {"name": "findings", "findings": [{"finding": "unrelated_finding"}]}
+                ],
+            }
+
+    monkeypatch.setattr(
+        api_main, "resolve_module_kb", lambda *_args, **_kwargs: LegacyTemplateKb()
+    )
+    response = Client().get(
+        "/base_api/knowledge-bases/demo_graph/1.2.3/examinations/"
+        "gastroscopy/reporting-context",
+        secure=True,
+    )
+
+    assert response.status_code == 200, response.content.decode()
+    context = response.json()
+    assert {item["name"] for item in context["concepts"]["finding"]} == {
+        "polyp",
+        "unrelated_finding",
+    }
+    # An unversioned archived template follows its package version.
+    assert context["report_templates"][0]["version"] == "1.2.3"
+
+
+@pytest.mark.parametrize(
+    "descriptor",
+    [
+        item
+        for item in list_packaged_knowledge_bases()
+        if item.package_kind == PackageKind.report_templates
+    ],
+    ids=lambda item: f"{item.module_name}@{item.version}",
+)
+def test_every_shipped_reporting_package_resolves_each_examination(
+    descriptor: PackagedKnowledgeBase,
+) -> None:
+    kb = DataLoader(input_dirs=[descriptor.installed_data_root()]).load_knowledge_base(
+        descriptor.module_name
+    )
+    snapshot = build_knowledge_base_graph_snapshot(
+        kb, identity=kb.config.knowledge_base_identity
+    )
+    resolver = KnowledgeBaseGraphResolver(snapshot)
+
+    for examination in snapshot.concepts.examination:
+        context = resolver.reporting_context(examination.name)
+        assert context.examination_name == examination.name

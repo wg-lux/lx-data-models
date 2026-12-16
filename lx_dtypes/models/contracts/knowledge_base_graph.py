@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from copy import deepcopy
-from typing import Any, Literal, Protocol, TypedDict, cast
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast
 
 from pydantic import ConfigDict, Field, TypeAdapter, model_validator
 from pydantic_core import to_jsonable_python
@@ -81,7 +81,8 @@ class _ClassificationReference(TypedDict):
 
 class _FindingReference(TypedDict):
     finding: str
-    classifications: list[_ClassificationReference]
+    # Published packages omit the key for findings without a requirement.
+    classifications: NotRequired[list[_ClassificationReference]]
 
 
 _section_findings = TypeAdapter(list[_FindingReference])
@@ -220,7 +221,9 @@ def build_knowledge_base_graph_snapshot(
     if concepts.knowledge_base_version != identity.knowledge_base_version:
         raise ValueError("loaded core concepts do not match requested version")
 
-    templates = _published_report_templates(kb)
+    templates = _published_report_templates(
+        kb, package_version=identity.knowledge_base_version
+    )
     edges = _build_edges(concepts, templates)
     declaring_modules = sorted(
         {
@@ -323,7 +326,7 @@ class KnowledgeBaseGraphResolver:
                     selected["finding"].add(reference["finding"])
                     selected["classification"].update(
                         entry["classification"]
-                        for entry in reference["classifications"]
+                        for entry in reference.get("classifications", ())
                     )
 
         records = self._records
@@ -422,7 +425,7 @@ class KnowledgeBaseGraphResolver:
 
 
 def _published_report_templates(
-    kb: KnowledgeBaseGraphSource,
+    kb: KnowledgeBaseGraphSource, *, package_version: str
 ) -> list[ReportTemplateGraphProjection]:
     templates: list[ReportTemplateGraphProjection] = []
     for template_name in sorted(kb.report_template):
@@ -431,6 +434,9 @@ def _published_report_templates(
         payload = _strip_runtime_metadata(
             to_jsonable_python(kb.export_report_template(template_name))
         )
+        if payload.get("version") is None:
+            # Archived templates predate their own version and follow the package.
+            payload["version"] = package_version
         projection = ReportTemplateGraphProjection.model_validate(payload)
         content = projection.model_dump(mode="json", exclude={"template_hash"})
         templates.append(
