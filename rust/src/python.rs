@@ -60,6 +60,39 @@ fn classify(value: f64, whole_number: bool, rules: Vec<RuleFields>) -> PyResult<
     numeric::classify(value, whole_number, &borrow_rules(&rules)).map_err(PyValueError::new_err)
 }
 
+/// Endpoints from an already validated partition. Python retains labels and provenance.
+#[pyclass(frozen, module = "lx_dtypes._rust_core")]
+struct NumericPartition {
+    intervals: Vec<Interval>,
+    whole_number: bool,
+}
+
+#[pymethods]
+impl NumericPartition {
+    #[new]
+    fn new(fields: Vec<(f64, Option<f64>, bool, bool)>, whole_number: bool) -> Self {
+        Self {
+            intervals: fields
+                .into_iter()
+                .map(|(l, u, li, ui)| interval(l, u, li, ui))
+                .collect(),
+            whole_number,
+        }
+    }
+
+    fn classify_many(&self, py: Python<'_>, values: Vec<f64>) -> PyResult<Vec<usize>> {
+        py.detach(|| {
+            values
+                .into_iter()
+                .map(|value| {
+                    numeric::classify_by(value, self.whole_number, &self.intervals, |i| *i)
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .map_err(PyValueError::new_err)
+    }
+}
+
 #[pyfunction]
 fn rules_digest(json: &[u8]) -> String {
     numeric::rules_digest(json)
@@ -80,6 +113,7 @@ fn _rust_core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(validate_interval, module)?)?;
     module.add_function(wrap_pyfunction!(validate_partition, module)?)?;
     module.add_function(wrap_pyfunction!(classify, module)?)?;
+    module.add_class::<NumericPartition>()?;
     module.add_function(wrap_pyfunction!(rules_digest, module)?)?;
     module.add_function(wrap_pyfunction!(infer_package_kind, module)?)?;
     crate::models::knowledge_base::validators::validator_runtime::python::register(module)?;

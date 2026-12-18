@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.4] - 2026-12-18
+
+### Added
+
+- Classify numeric measurements in batches with `classify_measurements` or
+  reuse a validated rule snapshot across batches with `NumericClassifier`.
+
+### Changed
+
+- Stream filesystem content when hashing knowledge bases, allow concurrent
+  directory scans and reuse discovery during versioned loads.
+- Reduce repeated work in exact timestamp arithmetic and frame alignment.
+
+### Upgrade notes
+
+- DICOM export manifest v2 now requires JSON booleans for both deidentification
+  flags. `patient_identity_removed` must be `true`. Send integers for series and
+  instance numbers, byte sizes and masked region counts. Strings, floats and
+  booleans are rejected for these numbers. The wire format remains version 2.
+
 ## [0.9.3] - 2026-12-16
 
 ### Fixed

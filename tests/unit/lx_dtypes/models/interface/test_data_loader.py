@@ -1,4 +1,5 @@
 import doctest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,21 @@ class TestDataLoader:
         for config_file in config_files:
             assert config_file.name == "config.yaml"
             assert config_file.exists()
+
+    def test_parallel_discovery_keeps_catalogs_isolated(self, tmp_path: Path) -> None:
+        roots = [tmp_path / name for name in ("left", "right")]
+        for root in roots:
+            _write_minimal_module_config(root / "demo", module_name="demo")
+
+        def discover(root: Path) -> list[Path | None]:
+            loader = DataLoader(input_dirs=[root, root / "demo"])
+            loader.load_module_configs()
+            return [c.source_file for c in loader.module_config_candidates["demo"]]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            catalogs = list(pool.map(discover, roots))
+
+        assert catalogs == [[root.resolve() / "demo" / "config.yaml"] for root in roots]
 
     def test_get_initialized_config_missing_module(
         self, empty_data_loader: DataLoader
@@ -252,8 +268,8 @@ class TestDataLoader:
             "custom-loader-root/star_upper_gi/config.yaml"
         )
 
-    def test_non_existing_input_dir_provided(self) -> None:
-        loader = DataLoader(input_dirs=[Path("./non_existing_dir/")])
+    def test_non_existing_input_dir_provided(self, tmp_path: Path) -> None:
+        loader = DataLoader(input_dirs=[tmp_path / "non_existing_dir"])
         config_files = loader.fetch_config_yamls()
         assert config_files == []
 

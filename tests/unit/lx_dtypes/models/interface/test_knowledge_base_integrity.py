@@ -22,8 +22,11 @@ See docs/guides/terminology-releases.md.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sys
 from collections.abc import Callable, Iterator
+from hashlib import sha256
 from importlib.resources.abc import Traversable
 from pathlib import Path
 
@@ -213,6 +216,59 @@ def test_every_retained_release_is_pinned() -> None:
         f"{removed}. Hosts may have pinned them; restore their catalog entries "
         "(`git restore lx_dtypes/data/catalog.json`). " + STATUS_HINT
     )
+
+
+def test_digest_streams_files_and_honours_path_subclasses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class VirtualPath(Path):
+        def read_bytes(self) -> bytes:
+            return b"virtual"
+
+    def forbid_whole_read(self: Path) -> bytes:
+        raise AssertionError(f"whole-file read of {self}")
+
+    (tmp_path / "item.yml").write_bytes(b"actual")
+    monkeypatch.setattr(Path, "read_bytes", forbid_whole_read)
+    assert (
+        knowledge_base_content_sha256(tmp_path)
+        == sha256(b"item.yml\0actual\0").hexdigest()
+    )
+    assert (
+        knowledge_base_content_sha256(VirtualPath(tmp_path))
+        == sha256(b"item.yml\0virtual\0").hexdigest()
+    )
+
+
+def test_digest_preserves_missing_root_details(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    with pytest.raises(FileNotFoundError) as raised:
+        knowledge_base_content_sha256(missing)
+    assert raised.value.filename == str(missing)
+
+
+def test_digest_honours_python_depth_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "nested").mkdir()
+    monkeypatch.setattr(sys, "getrecursionlimit", lambda: 1)
+    with pytest.raises(RecursionError):
+        knowledge_base_content_sha256(tmp_path)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX symlinks and undecodable names")
+def test_digest_preserves_symlink_and_filename_semantics(tmp_path: Path) -> None:
+    source = tmp_path / "data.bin"
+    source.write_bytes(b"payload")
+    (tmp_path / "alias.YML").symlink_to(source)
+    (tmp_path / "missing.yml").symlink_to(tmp_path / "missing")
+    assert (
+        knowledge_base_content_sha256(tmp_path)
+        == sha256(b"alias.YML\0payload\0").hexdigest()
+    )
+    (tmp_path / os.fsdecode(b"\xff.yml")).touch()
+    with pytest.raises(UnicodeEncodeError):
+        knowledge_base_content_sha256(tmp_path)
 
 
 @pytest.mark.parametrize(

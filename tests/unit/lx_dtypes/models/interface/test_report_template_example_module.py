@@ -19,7 +19,7 @@ from tests.fixtures.lx_dtypes.models.interface import separate_report_terminolog
 
 
 def test_report_template_example_module_yaml_json_roundtrip() -> None:
-    loader = DataLoader(input_dirs=[Path("./lx_dtypes/data/")])
+    loader = DataLoader()
     loader.load_module_configs()
     kb = loader.load_knowledge_base("report_template_examples")
 
@@ -61,7 +61,7 @@ def test_report_template_guideline_reference_rejects_non_https_source() -> None:
 
 
 def test_upper_gi_quality_2025_is_localized_guideline_backed_and_publishable() -> None:
-    loader = DataLoader(input_dirs=[Path("./lx_dtypes/data/")])
+    loader = DataLoader()
     loader.load_module_configs()
     kb = loader.load_knowledge_base("report_template_examples")
 
@@ -95,7 +95,7 @@ def test_advanced_endoscopy_templates_are_guideline_backed_and_publishable(
     concept_count: int,
     guideline_id: str,
 ) -> None:
-    loader = DataLoader(input_dirs=[Path("./lx_dtypes/data/")])
+    loader = DataLoader()
     loader.load_module_configs()
     kb = loader.load_knowledge_base("report_template_examples")
 
@@ -113,7 +113,7 @@ def test_advanced_endoscopy_templates_are_guideline_backed_and_publishable(
 
 
 def test_colonoscopy_template_covers_guideline_report_documentation() -> None:
-    loader = DataLoader(input_dirs=[Path("./lx_dtypes/data/")])
+    loader = DataLoader()
     loader.load_module_configs()
     kb = loader.load_knowledge_base("report_template_examples")
 

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from datetime import UTC, datetime
+from typing import get_args
 
 import pytest
 
@@ -149,6 +150,16 @@ def test_django_roundtrip_and_registry(
     assert stored_again.pk == stored.pk
     assert adapter.objects.count() == 1
     assert type(observation).model_validate(stored_again.ddict) == restored
+
+
+def test_time_offset_django_exports_match_registry() -> None:
+    from lx_dtypes.models.ledger import L_MODELS_DJANGO, ledger_models_django_lookup
+
+    package = importlib.import_module("lx_dtypes.models.ledger.p_time_offset")
+    exports = {name: getattr(package, name) for name in package.__all__}
+    model: type[L_MODELS_DJANGO] = ledger_models_django_lookup["PTimeOffset"]
+    assert exports["l_p_time_offset_django_models"] is model
+    assert model in get_args(L_MODELS_DJANGO)
 
 
 def test_electrical_application_exports_resolve_after_django_setup() -> None:

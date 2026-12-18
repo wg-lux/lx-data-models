@@ -14,7 +14,7 @@ from lx_dtypes.models.contracts import (
 from lx_dtypes.models.interface.data_formats import read_record, write_record
 
 
-@pytest.mark.parametrize("ticks", [-3001, 0, 3001, 2**60 + 1])
+@pytest.mark.parametrize("ticks", [-(2**127 + 1), -3001, 0, 3001, 2**60 + 1])
 def test_tick_offsets_are_exact_and_survive_yaml(tmp_path: Path, ticks: int):
     reference = PtsTimestamp(
         clock_id="video-generation-1", ticks=1, time_base_num=1001, time_base_den=30000

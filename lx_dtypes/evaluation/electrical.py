@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
+from collections.abc import Callable
 from fractions import Fraction
 from typing import NamedTuple
 
@@ -20,6 +21,7 @@ from lx_dtypes.models.contracts.electrosurgical_measurements import (
 )
 from lx_dtypes.models.contracts.video_provenance import (
     RecordingSynchronization,
+    SynchronizationAnchor,
     VideoProvenanceBundle,
 )
 
@@ -27,16 +29,23 @@ from .contracts import parse_contract
 
 
 def _interpolate(
-    points: list[tuple[int, int]], value: int | Fraction, *, label: str
+    synchronization: RecordingSynchronization,
+    value: int | Fraction,
+    *,
+    source: Callable[[SynchronizationAnchor], int],
+    target: Callable[[SynchronizationAnchor], int],
+    label: str,
 ) -> Fraction:
-    """Piecewise-linear map through strictly increasing ``(x, y)`` anchor pairs."""
-    xs = [x for x, _ in points]
-    if not xs[0] <= value <= xs[-1]:
+    """Search the validated, strictly increasing anchors without copying them."""
+    anchors = synchronization.anchors
+    if not source(anchors[0]) <= value <= source(anchors[-1]):
         raise ElectricalAlignmentError(
             f"{label} timestamp lies outside the measured synchronization interval"
         )
-    right = min(max(1, bisect_left(xs, value)), len(points) - 1)
-    (x0, y0), (x1, y1) = points[right - 1], points[right]
+    right = bisect_left(anchors, value, lo=1, key=source)
+    a, b = anchors[right - 1], anchors[right]
+    x0, x1 = source(a), source(b)
+    y0, y1 = target(a), target(b)
     return y0 + Fraction(y1 - y0, x1 - x0) * (value - x0)
 
 
@@ -44,20 +53,26 @@ def recording_to_electrical_ticks(
     synchronization: RecordingSynchronization, recording_timestamp: int | Fraction
 ) -> Fraction:
     """Convert recording-video PTS ticks to exact electrical-clock ticks."""
-    points = [
-        (a.video_timestamp, a.electrical_timestamp) for a in synchronization.anchors
-    ]
-    return _interpolate(points, recording_timestamp, label="Recording")
+    return _interpolate(
+        synchronization,
+        recording_timestamp,
+        source=lambda a: a.video_timestamp,
+        target=lambda a: a.electrical_timestamp,
+        label="Recording",
+    )
 
 
 def electrical_to_recording_ticks(
     synchronization: RecordingSynchronization, electrical_timestamp: int | Fraction
 ) -> Fraction:
     """Convert electrical-clock ticks to exact recording-video PTS ticks."""
-    points = [
-        (a.electrical_timestamp, a.video_timestamp) for a in synchronization.anchors
-    ]
-    return _interpolate(points, electrical_timestamp, label="Electrical")
+    return _interpolate(
+        synchronization,
+        electrical_timestamp,
+        source=lambda a: a.electrical_timestamp,
+        target=lambda a: a.video_timestamp,
+        label="Electrical",
+    )
 
 
 def _recording_frame_indices(proof: VideoProvenanceBundle) -> list[int]:
@@ -189,6 +204,7 @@ def align_electrosurgical_measurements(
     first_anchor = sync.anchors[0].video_timestamp
     last_anchor = sync.anchors[-1].video_timestamp
 
+    previous_end: tuple[int, Fraction] | None = None
     frames: list[ElectricalFrameWindow] = []
     for position in range(first_output_frame, first_output_frame + count):
         recording_index = recording_indices[position]
@@ -209,8 +225,14 @@ def align_electrosurgical_measurements(
         if start < first_anchor or end > last_anchor:
             frames.append(_frame_window(frame, "outside_synchronization"))
             continue
-        window_start = recording_to_electrical_ticks(sync, start)
+        # Adjacent frame windows share a boundary, including across anchor changes.
+        window_start = (
+            previous_end[1]
+            if previous_end is not None and previous_end[0] == start
+            else recording_to_electrical_ticks(sync, start)
+        )
         window_end = recording_to_electrical_ticks(sync, end)
+        previous_end = end, window_end
         if window_start < electrical_ticks[0] or window_end > electrical_ticks[-1]:
             frames.append(_frame_window(frame, "outside_electrical_recording"))
             continue

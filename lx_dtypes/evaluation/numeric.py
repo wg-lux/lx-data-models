@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import yaml
@@ -68,7 +69,10 @@ def validate_measurement_source(
     measurement: NumericMeasurement, kb: KnowledgeBase
 ) -> None:
     """Verify that the source descriptor and unit belong to the stated KB."""
-    measurement = parse_contract(NumericMeasurement, measurement)
+    _validate_source(parse_contract(NumericMeasurement, measurement), kb)
+
+
+def _validate_source(measurement: NumericMeasurement, kb: KnowledgeBase) -> None:
     if measurement.source_knowledge_base != kb.config.knowledge_base_identity:
         raise ValueError(
             "measurement source identity differs from source knowledge base"
@@ -82,32 +86,103 @@ def validate_measurement_source(
         raise ValueError("measurement is outside its source descriptor bounds")
 
 
-def classify_measurement(
+def _check_binding(
     measurement: NumericMeasurement,
     rules: NumericClassificationRules,
-) -> NumericClassificationResult:
-    """Apply a validated rule set; no rounding, conversion or source mutation."""
-    measurement = parse_contract(NumericMeasurement, measurement)
-    rules = parse_contract(NumericClassificationRules, rules)
+    source_kb: KnowledgeBase | None,
+) -> None:
     if (
         measurement.unit != rules.unit
         or measurement.descriptor != rules.input_descriptor
     ):
         raise ValueError("measurement unit or descriptor differs from numeric rules")
-    index = _rust_core.classify(
-        measurement.value, rules.resolution == "whole_number", rules._rule_fields()
-    )
+    if source_kb is not None:
+        _validate_source(measurement, source_kb)
+    elif measurement.source_knowledge_base != rules.knowledge_base:
+        raise ValueError("measurement source identity differs from numeric rules")
+
+
+def _result(
+    measurement: NumericMeasurement,
+    rules: NumericClassificationRules,
+    index: int,
+    digest: str,
+) -> NumericClassificationResult:
     return NumericClassificationResult(
         measurement=measurement,
         knowledge_base=rules.knowledge_base,
         classification=rules.classification,
         choice=rules.rules[index].choice,
-        rules_sha256=_rust_core.rules_digest(rules.model_dump_json().encode("utf-8")),
+        rules_sha256=digest,
     )
 
 
+def _digest(rules: NumericClassificationRules) -> str:
+    return _rust_core.rules_digest(rules.model_dump_json().encode("utf-8"))
+
+
+def classify_measurement(
+    measurement: NumericMeasurement,
+    rules: NumericClassificationRules,
+    *,
+    source_kb: KnowledgeBase | None = None,
+) -> NumericClassificationResult:
+    """Apply a validated rule set; no rounding, conversion or source mutation."""
+    measurement = parse_contract(NumericMeasurement, measurement)
+    rules = parse_contract(NumericClassificationRules, rules)
+    _check_binding(measurement, rules, source_kb)
+    index = _rust_core.classify(
+        measurement.value, rules.resolution == "whole_number", rules._rule_fields()
+    )
+    return _result(measurement, rules, index, _digest(rules))
+
+
+class NumericClassifier:
+    """Reuse a validated rule snapshot and its provenance across batches."""
+
+    __slots__ = ("_digest", "_partition", "_rules")
+
+    def __init__(self, rules: NumericClassificationRules) -> None:
+        self._rules = parse_contract(NumericClassificationRules, rules)
+        self._partition = _rust_core.NumericPartition(
+            [rule._interval_fields() for rule in self._rules.rules],
+            self._rules.resolution == "whole_number",
+        )
+        self._digest = _digest(self._rules)
+
+    def classify_many(
+        self,
+        measurements: Sequence[NumericMeasurement],
+        *,
+        source_kb: KnowledgeBase | None = None,
+    ) -> list[NumericClassificationResult]:
+        """Revalidate every measurement and return results in input order."""
+        checked: list[NumericMeasurement] = []
+        for item in measurements:
+            measurement = parse_contract(NumericMeasurement, item)
+            _check_binding(measurement, self._rules, source_kb)
+            checked.append(measurement)
+        indices = self._partition.classify_many([item.value for item in checked])
+        return [
+            _result(item, self._rules, index, self._digest)
+            for item, index in zip(checked, indices, strict=True)
+        ]
+
+
+def classify_measurements(
+    measurements: Sequence[NumericMeasurement],
+    rules: NumericClassificationRules,
+    *,
+    source_kb: KnowledgeBase | None = None,
+) -> list[NumericClassificationResult]:
+    """Classify a batch atomically. Use NumericClassifier to reuse rules across batches."""
+    return NumericClassifier(rules).classify_many(measurements, source_kb=source_kb)
+
+
 __all__ = [
+    "NumericClassifier",
     "classify_measurement",
+    "classify_measurements",
     "load_numeric_classification",
     "validate_measurement_source",
 ]

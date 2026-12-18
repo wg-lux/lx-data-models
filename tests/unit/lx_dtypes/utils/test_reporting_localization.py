@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import yaml
 
 from lx_dtypes.models.interface.DataLoader import DataLoader
@@ -73,7 +71,7 @@ def test_colonoscopy_reporting_entry_terms_are_canonically_localized() -> None:
 
 
 def test_colonoscopy_reporting_localization_survives_knowledge_base_loading() -> None:
-    loader = DataLoader(input_dirs=[Path("./lx_dtypes/data/")])
+    loader = DataLoader()
     loader.load_module_configs()
     knowledge_base = loader.load_knowledge_base("report_template_examples")
 

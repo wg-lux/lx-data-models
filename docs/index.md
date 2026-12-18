@@ -50,6 +50,7 @@ guides/pydantic-cheatsheet
 guides/dates-and-times
 guides/typing_conventions
 guides/package_boundary
+dependencies
 guides/data-model-concept-map
 guides/cross-layer-validation
 guides/django-host-integration

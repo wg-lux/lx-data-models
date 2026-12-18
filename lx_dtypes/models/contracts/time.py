@@ -6,8 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field, field_validator
 
-from lx_dtypes import _rust_core
 from lx_dtypes.models.model import FrozenContractModel
+
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class _ClockTimestamp(FrozenContractModel):
@@ -21,11 +22,7 @@ class _TickTimestamp(_ClockTimestamp):
 
     @property
     def seconds(self) -> Fraction:
-        return Fraction(
-            *_rust_core.tick_clock_seconds(
-                self.ticks, self.time_base_num, self.time_base_den
-            )
-        )
+        return Fraction(self.ticks * self.time_base_num, self.time_base_den)
 
 
 class PtsTimestamp(_TickTimestamp):
@@ -53,11 +50,10 @@ class ExaminationTimestamp(_ClockTimestamp):
 
     @property
     def seconds(self) -> Fraction:
-        delta = self.timestamp - datetime(1970, 1, 1, tzinfo=UTC)
+        delta = self.timestamp - _UNIX_EPOCH
         return Fraction(
-            *_rust_core.examination_clock_seconds(
-                delta.days, delta.seconds, delta.microseconds
-            )
+            (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds,
+            1_000_000,
         )
 
 
@@ -81,12 +77,7 @@ class TimeOffset(FrozenContractModel):
 
     @property
     def offset_seconds(self) -> Fraction:
-        return Fraction(
-            *_rust_core.clock_offset_seconds(
-                self.target.seconds.as_integer_ratio(),
-                self.reference.seconds.as_integer_ratio(),
-            )
-        )
+        return self.target.seconds - self.reference.seconds
 
 
 __all__ = [

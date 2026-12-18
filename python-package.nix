@@ -49,22 +49,16 @@ let
     bibtexparser
     django
     django-ninja
-    django-stubs
     django-stubs-ext
-    icecream
     numpy
     opencv-python-headless
     openpyxl
     pandas
-    pandas-stubs
     pandera
     pydantic
-    python-ffmpeg
     pyyaml
     requests
-    scikit-learn
     scipy
-    types-pyyaml
   ];
 
   runtime_tools = [

@@ -66,6 +66,12 @@ def test_manifest_v2_normalizes_valid_payload() -> None:
             "invalid",
         ),
         (("deidentification", "patient_identity_removed"), False),
+        (("deidentification", "patient_identity_removed"), 1),
+        (("deidentification", "clean_pixel_data"), "true"),
+        (("study", "series", 0, "series_number"), True),
+        (("study", "series", 0, "instances", 0, "instance_number"), "1"),
+        (("study", "series", 0, "instances", 0, "size_bytes"), 42.0),
+        (("study", "series", 0, "instances", 0, "masked_regions"), False),
         (("validation", "status"), "failed"),
         (
             ("study", "series", 0, "instances", 0, "artifact_class"),
@@ -86,8 +92,9 @@ def test_manifest_v2_rejects_invalid_invariants(
         target = target[part]  # type: ignore[index]
     target[path[-1]] = value  # type: ignore[index]
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc:
         DicomExportManifestV2.model_validate(payload)
+    assert exc.value.errors()[0]["loc"] == path
 
 
 def test_manifest_v2_rejects_duplicate_sop_instance_uid() -> None:

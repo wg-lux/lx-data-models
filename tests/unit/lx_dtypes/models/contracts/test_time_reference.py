@@ -18,8 +18,9 @@ from lx_dtypes.models.interface.Ledger import Ledger
 from lx_dtypes.models.knowledge_base.time_reference import TimeReference
 from lx_dtypes.models.ledger.p_time_offset import PTimeOffset
 from lx_dtypes.packages import build_package, load_package
+from tests.paths import PACKAGE_EXAMPLES
 
-EXAMPLE = Path("docs/examples/dtypes_packages/time_references/config.yaml")
+EXAMPLE = PACKAGE_EXAMPLES / "time_references/config.yaml"
 
 
 @pytest.fixture

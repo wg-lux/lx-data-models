@@ -2,7 +2,6 @@ import json
 import subprocess
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -26,6 +25,7 @@ from lx_dtypes.models.ledger.p_examination.Pydantic import PExamination
 from lx_dtypes.models.ledger.p_time_offset import PTimeOffset
 from lx_dtypes.models.model import DtypesModel, DtypesRootModel
 from lx_dtypes.packages import load_package
+from tests.paths import PACKAGE_EXAMPLES
 
 
 @pytest.mark.parametrize(
@@ -133,7 +133,7 @@ assert 'VideoFileDjango' not in ledger_models_lookup
 
 
 def test_time_assessment_reuses_kb_rules_and_does_not_hide_broken_configuration():
-    kb = load_package(Path("docs/examples/dtypes_packages/time_references/config.yaml"))
+    kb = load_package(PACKAGE_EXAMPLES / "time_references/config.yaml")
     reference = kb.time_reference["video_generator_event"]
     observation = PTimeOffset(
         patient_examination="synthetic",

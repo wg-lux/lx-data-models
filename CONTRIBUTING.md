@@ -23,19 +23,22 @@ participation to keep the community safe and productive.
 
 ## Getting Started
 
-1. **Fork and clone**
+1. **Fork and clone** the repository. Replace `YOUR-USERNAME` with your GitHub
+   username and choose a [topic branch](BRANCHING.md#everyday-changes).
 
    ```bash
-   git clone https://github.com/<your-username>/lx-data-models.git
+   git clone https://github.com/YOUR-USERNAME/lx-data-models.git
    cd lx-data-models
    git remote add upstream https://github.com/wg-lux/lx-data-models.git
+   git fetch upstream
+   git switch --no-track -c docs/first-example upstream/prototype
    ```
 
 2. **Install the development environment** with Python 3.12, `uv`, Rust,
    and a C linker on Linux or macOS.
 
    ```bash
-   uv sync --extra dev
+   uv sync --locked --extra dev
    ```
 
    With Nix/devenv, run `direnv allow` followed by
@@ -43,7 +46,14 @@ participation to keep the community safe and productive.
    and documentation dependencies. Shell entry and reload reuse the existing
    environment; sync only when no tests or workers are using it.
 
-3. **Keep your branch updated**
+3. **Check your setup** from the repository root.
+
+   ```bash
+   uv run python scripts/lint_structure.py
+   uv run pytest tests/test_structure.py -q -n 0
+   ```
+
+4. **Update your topic branch** as work lands on `prototype`.
 
    ```bash
    git fetch upstream
@@ -52,13 +62,32 @@ participation to keep the community safe and productive.
 
 ## Development Workflow
 
-- **Style**: Run `uv run ruff format` and `uv run ruff check`. Use 88-character lines.
+- **Style**: Run `uv run ruff format --check lx_dtypes tests` and
+  `uv run ruff check lx_dtypes tests`. Use 88-character lines.
 - **Types**: Run `uv run pyright` for code changes.
 - **Tests**: Run focused tests while developing. CI runs the full suite with a
   70% coverage threshold.
 - **Docs**: Update the guides and docstrings when APIs or behavior change.
   Build changed documentation before opening a pull request.
 - **Commits**: Keep each change focused and use a descriptive title.
+
+### Native performance checks
+
+After a locked development sync, run the benchmark on an idle machine.
+
+```bash
+uv run python scripts/benchmark_native.py --sizes 1 100 10000 --repeats 5
+```
+
+Save stdout as JSON for each build. Compare matching `median_ms` entries on
+the same machine and Python version, then inspect `samples_ms` for noise.
+Each sample measures a complete workload after a warmup. The script checks
+catalog digests, exact clock offsets and batch equality with scalar results.
+The `batch` timings include preparing the rules. The `prepared` timings reuse
+one validated classifier across batches.
+Use `--scalar-only` for older wheels without batch classification. Timing
+differences are advisory. For graph workloads use
+`uv run python scripts/benchmark_graph_resolution.py`.
 
 ### Package Boundary Rules
 
@@ -79,6 +108,12 @@ changes with `uv run python scripts/kb_catalog.py new-version <module> <next-ver
 See [Terminology releases](docs/guides/terminology-releases.md) for the workflow
 and a reference of integrity errors.
 
+To register the currently installed example module in a local registry, run
+
+```bash
+uv run lx-dtypes-kb-registry add-current registry.json --module report_template_examples
+```
+
 ## Pre-commit Hooks (optional but recommended)
 
 ```bash
@@ -86,9 +121,9 @@ uv run pre-commit install
 uv run pre-commit run --all-files
 ```
 
-The hooks run Ruff, context-manifest validation, and knowledge-base YAML linting
-across the repository. Ruff may update files. CI also runs Pyright and pytest;
-passing the hooks covers part of those checks.
+The hooks run Ruff, sync the lockfile and check context manifests, knowledge-base
+YAML and model boundaries. Review any edits before committing. CI also runs
+Pyright and pytest.
 
 ## Documentation Workflow
 
@@ -125,12 +160,10 @@ The development environment includes the documentation dependencies.
 
 ## Release Checklist
 
-The source distribution contains `lx_dtypes/`, the compatibility module
-`lx_kb_lint.py`, and release metadata (project configuration, README, license,
-changelog, and citation), plus Hatch's `.gitignore` build input. The wheel
-contains the library, compatibility module, and wheel metadata. Tests, documentation sources, demo data, host scaffolding,
-and development environments stay in the repository. Packaged terminology,
-setup templates, migrations, and `py.typed` remain part of the library.
+Maturin builds the native extension from the Rust sources included in the
+source distribution. Wheels include the compiled extension, `lx_dtypes/` and
+the compatibility module `lx_kb_lint.py`. Packaged terminology, setup templates,
+migrations and `py.typed` remain part of the library.
 
 1. Run the quality checks above and confirm `CHANGELOG.md` describes the release.
 2. Set the intended version in every release file:
@@ -151,17 +184,13 @@ setup templates, migrations, and `py.typed` remain part of the library.
    This checks archive boundaries, migration and terminology integrity, report
    templates, and metadata. CI runs the same checks before release. Only use the
    two artifacts for the intended version; `dist/` can contain older builds.
-4. Merge the reviewed release pull request into `main`, tag the merge commit
-   with `vX.Y.Z`, and push the tag. Publish its GitHub release to trigger the `Publish` workflow.
-5. The workflow builds and checks a CPython 3.12 manylinux x86-64 wheel,
-   then uses the protected `testpypi` and `pypi` environments and Trusted Publishers.
-   Manual dispatch publishes to TestPyPI only.
-
-To provision a historical KB version for runtime lookup:
-
-```bash
-lx-dtypes-kb-registry add-current /path/to/kb_registry.json --module report_template_examples
-```
+4. Merge the reviewed release pull request into `main` with a merge commit.
+   Tag that commit with `vX.Y.Z` and push the tag. Publish its GitHub release to
+   trigger the [Publish workflow](.github/workflows/publish.yml).
+5. Verify the source distribution and CPython 3.12 wheels for Linux and macOS
+   on x86-64 and ARM64 reached TestPyPI and PyPI. Manual runs build and check
+   the artifacts with an optional TestPyPI upload.
+6. Merge `main` back into `prototype` so the next release includes these changes.
 
 ## Need Help?
 

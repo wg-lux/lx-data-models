@@ -24,7 +24,9 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     load_knowledge_base,
 )
 from lx_dtypes.numeric_classification import (
+    NumericClassifier,
     classify_measurement,
+    classify_measurements,
     load_numeric_classification,
     read_rules,
     validate_measurement_source,
@@ -81,8 +83,8 @@ def measurement(value: float = 6.0, **changes: object) -> NumericMeasurement:
             "observation_id": "synthetic-1",
             "value": value,
             "source_knowledge_base": {
-                "knowledge_base_module": "star_upper_gi",
-                "knowledge_base_version": "0.1.1.post1",
+                "knowledge_base_module": "polyp_size_category",
+                "knowledge_base_version": "2.0.0",
             },
             "descriptor": "length_mm_descriptor",
             "unit": "millimeter",
@@ -129,10 +131,64 @@ def test_revised_boundaries(value: float, choice: str) -> None:
     assert classify_measurement(measurement(value), rules).choice == choice
 
 
+@pytest.mark.parametrize("version", ["1.0.0", "2.0.0"])
+def test_batch_matches_scalar_across_repeated_calls(version: str) -> None:
+    rules = load_numeric_classification("polyp_size_category", version=version)
+    items = [
+        measurement(value, source_knowledge_base=rules.knowledge_base)
+        for value in (20, 1, 5, 6, 9, 10, 19, 20)
+    ]
+    expected = [classify_measurement(item, rules) for item in items]
+    assert classify_measurements(items, rules) == expected
+    classifier = NumericClassifier(rules)
+    assert classifier.classify_many([]) == []
+    assert (
+        classifier.classify_many(items[:3]) + classifier.classify_many(items[3:])
+        == expected
+    )
+
+
+def test_batch_revalidates_inputs_and_rejects_mixed_invalid_values() -> None:
+    rules = load_numeric_classification("polyp_size_category", version="2.0.0")
+    with pytest.raises(ValidationError):
+        NumericClassifier(rules.model_copy(update={"rules": ()}))
+    classifier = NumericClassifier(rules)
+    valid = measurement()
+    for bad, message in (
+        (measurement(5.5), "whole-number"),
+        (measurement(-1), "outside"),
+        (measurement(unit="other"), "differs"),
+        (measurement(descriptor="other"), "differs"),
+        (valid.model_copy(update={"value": float("nan")}), "finite"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            classifier.classify_many([valid, bad])
+    assert classifier.classify_many([valid]) == [classify_measurement(valid, rules)]
+
+
+@pytest.mark.parametrize(
+    ("module", "version"), [("other", "2.0.0"), ("polyp_size_category", "1.0.0")]
+)
+def test_classification_requires_bound_source(module: str, version: str) -> None:
+    rules = load_numeric_classification("polyp_size_category", version="2.0.0")
+    foreign = measurement(
+        source_knowledge_base=KnowledgeBaseIdentity(
+            knowledge_base_module=module, knowledge_base_version=version
+        )
+    )
+    with pytest.raises(ValueError, match="source identity"):
+        classify_measurement(foreign, rules)
+    with pytest.raises(ValueError, match="source identity"):
+        classify_measurements([measurement(), foreign], rules)
+    with pytest.raises(ValueError, match="source identity"):
+        NumericClassifier(rules).classify_many([measurement(), foreign])
+
+
 def test_fractional_policy_is_explicit() -> None:
     old = load_numeric_classification("polyp_size_category", version="1.0.0")
     new = load_numeric_classification("polyp_size_category", version="2.0.0")
-    assert classify_measurement(measurement(5.5), old).choice == "size_gt_5"
+    original = measurement(5.5, source_knowledge_base=old.knowledge_base)
+    assert classify_measurement(original, old).choice == "size_gt_5"
     for value in (5.5, 9.5, 19.5):
         with pytest.raises(ValueError, match="whole-number"):
             classify_measurement(measurement(value), new)
@@ -150,7 +206,9 @@ def test_measurement_rejects_invalid_numeric_values(value: object) -> None:
 def test_nonpositive_measurements_are_outside_domain(value: float) -> None:
     rules = load_numeric_classification("polyp_size_category", version="1.0.0")
     with pytest.raises(ValueError, match="outside"):
-        classify_measurement(measurement(value), rules)
+        classify_measurement(
+            measurement(value, source_knowledge_base=rules.knowledge_base), rules
+        )
 
 
 @pytest.mark.parametrize("changes", [{"unit": "centimeter"}, {"descriptor": "other"}])
@@ -263,20 +321,22 @@ def test_repaired_star_snapshot_and_real_ledger_measurements() -> None:
                             != "length_mm_descriptor"
                         ):
                             continue
-                        observed = NumericMeasurement.model_validate(
-                            {
-                                **measurement().model_dump(),
-                                "observation_id": str(descriptor.uuid),
-                                "value": descriptor.descriptor_value,
-                            }
+                        assert isinstance(descriptor.descriptor_value, (int, float))
+                        observed = measurement(
+                            descriptor.descriptor_value,
+                            observation_id=str(descriptor.uuid),
+                            source_knowledge_base=kb.config.knowledge_base_identity,
                         )
                         validate_measurement_source(observed, kb)
                         assert (
-                            classify_measurement(observed, rules).choice == "size_6_9"
+                            classify_measurement(observed, rules, source_kb=kb).choice
+                            == "size_6_9"
                         )
                         values.append(observed.value)
     # The existing ledger has one 8 mm polyp; the 6 mm finding is a diverticulum.
     assert values == [8.0]
+    with pytest.raises(ValueError, match="source identity"):
+        classify_measurement(measurement(), rules, source_kb=kb)
     assert interface.model_dump_json() == before
     with pytest.raises(ValueError, match="identity"):
         validate_measurement_source(

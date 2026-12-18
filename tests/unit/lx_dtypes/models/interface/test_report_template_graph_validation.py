@@ -12,7 +12,7 @@ from lx_dtypes.models.knowledge_base.report_template import (
 
 
 def test_report_template_structure_validation_from_examples() -> None:
-    loader = DataLoader(input_dirs=[Path("./lx_dtypes/data/")])
+    loader = DataLoader()
     loader.load_module_configs()
     kb = loader.load_knowledge_base("report_template_examples")
 

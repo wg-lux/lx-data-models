@@ -62,11 +62,29 @@ impl Resource for Traversable<'_> {
 
 #[pyfunction]
 fn knowledge_base_content_sha256(root: Bound<'_, PyAny>) -> PyResult<String> {
-    let recursion_limit = root
-        .py()
+    let py = root.py();
+    let recursion_limit = py
         .import("sys")?
         .call_method0("getrecursionlimit")?
         .extract()?;
+    // Path subclasses and virtual resources can override traversal and reads.
+    let path_type = if cfg!(windows) {
+        "WindowsPath"
+    } else {
+        "PosixPath"
+    };
+    if root
+        .get_type()
+        .is(py.import("pathlib")?.getattr(path_type)?)
+    {
+        let path = root.extract()?;
+        if let Ok(hash) = py.detach(move || super::digest::filesystem_digest(path, recursion_limit))
+        {
+            return Ok(hash);
+        }
+        // Replay exceptional trees through pathlib for its filename-bearing
+        // errors, surrogate handling, symlink behaviour and recursion errors.
+    }
     resource_content_sha256(&Traversable {
         object: root,
         recursion_limit,

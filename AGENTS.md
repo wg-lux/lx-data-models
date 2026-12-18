@@ -52,6 +52,14 @@ package, host preset projection, and dataset/cohort setup are separate contracts
 
 ## Verification
 
+Use the read-only wg-lux MCP call `get_related_tests(repo, path)` when
+available to select focused tests. Check live feature tracker locks and
+messages, then agree on one owner for overlapping suites. Avoid competing
+with LuxNix builds or virtual machine tests on the same host.
+Check swap pressure before and during tests with `vmstat 1 5` on Linux.
+If later samples show sustained `si` or `so` activity, reduce workers or
+stagger heavy runs. Report deferred checks and resume them when pressure eases.
+
 Run the narrowest applicable checks from the repository root:
 
 ```bash

@@ -68,6 +68,7 @@ tests:
   command: uv run make -C docs html
 
 files:
+- dependencies.md
 - examples/study_metadata
 - examples/dtypes_packages/time_references
 - examples/dtypes_packages/electrical_curves

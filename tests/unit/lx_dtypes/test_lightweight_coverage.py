@@ -14,6 +14,7 @@ from lx_dtypes.knowledge_bases import (
 from lx_dtypes.models import main as models_main
 from lx_dtypes.scripts import kb_registry, lint_kb_yaml, release
 from lx_dtypes.serialization.path import serialize_path
+from tests.paths import REPOSITORY_ROOT
 
 
 def test_models_main_exports_are_populated() -> None:
@@ -32,7 +33,9 @@ def test_serialize_path_handles_values_and_none(tmp_path: Path) -> None:
 
 
 def test_wheel_build_includes_knowledge_base_data() -> None:
-    payload = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    payload = tomllib.loads(
+        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
     maturin = payload["tool"]["maturin"]
     include_paths = [entry["path"] for entry in maturin["include"]]
 

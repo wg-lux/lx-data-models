@@ -30,18 +30,20 @@ before `1.0` may include documented breaking changes.
 
 ## Installation
 
-`lx-dtypes` supports CPython 3.12. The PyPI release workflow builds Linux
-x86-64 and ARM64 manylinux wheels, Intel and Apple Silicon macOS wheels, and
-one source distribution.
+Use CPython 3.12. If you're working on the repository, start with the
+[development setup](CONTRIBUTING.md#getting-started). To try the published
+package on Linux or macOS, create a virtual environment in a new directory.
+
+Check the [PyPI files](https://pypi.org/project/lx-dtypes/#files) for a wheel
+that matches your platform. For example, [0.9.3](https://pypi.org/project/lx-dtypes/0.9.3/#files)
+has a manylinux x86-64 wheel and a source archive. When pip builds from source,
+install Rust, Cargo and a C linker first.
 
 ```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
 python -m pip install lx-dtypes
 ```
-
-Dispatch the [publish workflow](.github/workflows/publish.yml) to build the full
-set and test each installed wheel. The dispatch can optionally upload to
-TestPyPI. Publishing a GitHub release tagged `v<version>` submits the same
-verified artifacts to TestPyPI and then PyPI using Trusted Publishing.
 
 ## Quick start
 
@@ -53,14 +55,22 @@ lx-dtypes-package init my_terminology
 lx-dtypes-package check my_terminology
 ```
 
-Use `init my_study --kind study` for a study preset with an example centre.
-The command creates the manifest and assigns the initial version. See the
+The check prints the package name and version followed by
+`passed package validation.` To create a study preset with an example centre,
+validate it and export a ZIP, run these commands in the same directory.
+
+```sh
+lx-dtypes-package init my_study --kind study
+lx-dtypes-package check my_study --shipped
+lx-dtypes-package export my_study my_study.zip --bundle-shipped
+```
+
+`--shipped` resolves dependencies from the installed catalog.
+`--bundle-shipped` includes the required releases in the ZIP. See the
 [first-package guide](docs/guides/dtypes-package-structure.md#start-here-your-first-study-package)
 for editing and registration.
-To check a package against terminology shipped with lx-dtypes, run
-`lx-dtypes-package check my_study --shipped`.
-For site installation, include the required shipped releases with
-`lx-dtypes-package export my_study my_study.zip --bundle-shipped`.
+
+### Validate a study setup in Python
 
 Validate a study setup without raising for invalid input. A study setup is a
 standalone YAML document that defines the datasets and cohorts of one research
@@ -92,7 +102,7 @@ template's study rules. Findings are advisory; the host decides when to require
 correction. See the [cross-layer validation guide](docs/guides/cross-layer-validation.md)
 for error codes, evaluation status, and strict persistence boundaries.
 
-Load a knowledge-base module shipped with the package:
+### Load a shipped knowledge base
 
 ```python
 from lx_dtypes import load_knowledge_base
@@ -102,6 +112,8 @@ knowledge_base = load_knowledge_base("report_template_examples")
 print(knowledge_base.config.knowledge_base_identity)
 print(sorted(knowledge_base.report_template))
 ```
+
+### Optional host deployment
 
 Registry-backed deployments require an exact module version. The
 [knowledge-base authoring guide](docs/guides/knowledge-base-authoring.md)
@@ -123,19 +135,18 @@ Follow the [reader roadmap](docs/index.md#reader-roadmap) from the model overvie
 to a working example, then choose terminology, reporting, or application
 integration. You can start with the topic that fits your work.
 
-Build the documentation locally with:
-
-```bash
-python -m pip install -e ".[docs]"
-make -C docs html
-```
+From a [development checkout](CONTRIBUTING.md#documentation-workflow) with
+the documentation dependencies installed, build the local site with
+`uv run make -C docs html` and open `docs/_build/html/index.html`.
 
 ## Development
 
 Questions, documentation fixes, synthetic examples, and code changes are useful
 ways to contribute. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup,
 checks, and pull requests. See [CHANGELOG.md](CHANGELOG.md) for release notes
-and [SECURITY.md](SECURITY.md) for vulnerability reporting.
+and [SECURITY.md](SECURITY.md) for vulnerability reporting. Maintainers can
+follow the [release checklist](CONTRIBUTING.md#release-checklist) to run the
+[publish workflow](.github/workflows/publish.yml).
 
 For scoped repository navigation, start at [structure.yml](structure.yml) and
 follow the [agent context guide](docs/agent_context.md).
