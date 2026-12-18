@@ -68,7 +68,6 @@ from .p_interventions import (
 from .p_time_offset import (
     LPTimeOffsetDjangoLookupType,
     l_p_time_offset_django_lookup,
-    l_p_time_offset_django_models,
 )
 from .patient import (
     LPatientDjangoLookupType,
@@ -137,7 +136,6 @@ ledger_models_django_lookup: LedgerModelsDjangoLookupType = (
 
 L_MODELS_DJANGO = Union[
     l_p_electrical_application_django_models,
-    l_p_time_offset_django_models,
     l_center_django_models,
     l_p_examination_django_models,
     l_examiner_django_models,

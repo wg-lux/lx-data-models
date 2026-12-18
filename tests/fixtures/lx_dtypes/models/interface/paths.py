@@ -152,6 +152,10 @@ def sample_classification_choices_yaml_filepath() -> Path:
     Returns:
         path (Path): Path pointing to "./lx_dtypes/data/terminology/lx_classification_choices/data/02_colonoscopy_polyp_morphology.yaml".
     """
-    return Path(
-        "./lx_dtypes/data/terminology/lx_classification_choices/data/02_colonoscopy_polyp_morphology.yaml"
+    return (
+        DATA_ROOT
+        / "terminology"
+        / "lx_classification_choices"
+        / "data"
+        / "02_colonoscopy_polyp_morphology.yaml"
     )

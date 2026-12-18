@@ -17,7 +17,6 @@ entrypoints:
 dependencies:
   internal: []
   external:
-  - chrono for time contracts
   - serde and serde_json for reporting JSON
   - schemars for knowledge-base identity schemas
 submodules:

@@ -40,8 +40,9 @@ from lx_dtypes.stats.electrical_curve import (
     extract_application_sections,
     fit_and_score_curves,
 )
+from tests.paths import PACKAGE_EXAMPLES
 
-EXAMPLE = Path("docs/examples/dtypes_packages/electrical_curves/config.yaml")
+EXAMPLE = PACKAGE_EXAMPLES / "electrical_curves/config.yaml"
 PROFILE = "synthetic_cut_impedance_response"
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -163,9 +164,7 @@ def test_profile_loads_exports_and_survives_snapshots(
 
 def test_packages_without_profiles_keep_snapshot_identity() -> None:
     # A package without electrical profiles, snapshotted before the family existed.
-    other = load_package(
-        Path("docs/examples/dtypes_packages/time_references/config.yaml")
-    )
+    other = load_package(PACKAGE_EXAMPLES / "time_references/config.yaml")
     payload = build_package_snapshot(other).model_dump(mode="json")
     assert payload["records"]["ElectricalCurveProfile"] == []
     payload["records"].pop("ElectricalCurveProfile")

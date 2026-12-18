@@ -19,6 +19,7 @@ from lx_dtypes.models.interface.data_roots import (
 from lx_dtypes.models.interface.DataLoader import DataLoader
 from lx_dtypes.utils.kb_yaml_lint import discover_yaml_files, lint_kb_yaml_files
 from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+from tests.paths import REPOSITORY_ROOT
 
 # Each package folder admits exactly one catalog kind; release_archive/ retains every kind.
 FOLDER_KINDS = {category.value: kind.value for category, kind in PACKAGE_KINDS.items()}
@@ -252,7 +253,7 @@ def test_current_modules_have_explicit_sources() -> None:
     for source in provenance["sources"].values():
         assert source["authority"] and source["scope"]
         if "canonical_document" in source:
-            assert Path(source["canonical_document"]).is_file()
+            assert (REPOSITORY_ROOT / source["canonical_document"]).is_file()
         if "url" in source:
             assert source["url"].startswith("https://")
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import tarfile
+import tomllib
 import zipfile
 from argparse import Namespace
 from io import BytesIO
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 from _pytest.capture import CaptureFixture
 from _pytest.monkeypatch import MonkeyPatch
+from packaging.requirements import Requirement
 
 from lx_dtypes.scripts.kb_registry import _add_entry
 from lx_dtypes.scripts.release import (
@@ -447,6 +449,12 @@ def test_check_version_reports_drift(
 
 def test_repository_release_files_agree() -> None:
     assert version_mismatches() == []
+
+
+def test_dev_extra_includes_docs_requirements(pytestconfig: pytest.Config) -> None:
+    with (pytestconfig.rootpath / "pyproject.toml").open("rb") as source:
+        extras = tomllib.load(source)["project"]["optional-dependencies"]
+    assert set(map(Requirement, extras["docs"])) <= set(map(Requirement, extras["dev"]))
 
 
 @pytest.mark.parametrize(

@@ -22,12 +22,13 @@ from lx_dtypes.models.knowledge_base.pydantic_main import (
 )
 from lx_dtypes.packages import load_package
 from lx_dtypes.utils.parser import camel_to_snake
+from tests.paths import PACKAGE_EXAMPLES, REPOSITORY_ROOT
 
 
 def _complete_kb() -> KnowledgeBase:
     extras: dict[str, dict[str, object]] = {
         "ElectricalCurveProfile": load_package(
-            Path("docs/examples/dtypes_packages/electrical_curves/config.yaml")
+            PACKAGE_EXAMPLES / "electrical_curves/config.yaml"
         )
         .electrical_curve_profile["synthetic_cut_impedance_response"]
         .model_dump(exclude={"name", "kb_module_name", "uuid", "created_at"}),
@@ -77,13 +78,13 @@ def test_all_registered_families_roundtrip_in_owning_types() -> None:
 
 
 def test_dependency_versions_and_stable_portable_digest() -> None:
-    manifest = Path("docs/examples/dtypes_packages/training_preset/config.yaml")
+    manifest = PACKAGE_EXAMPLES / "training_preset/config.yaml"
     first = build_package_snapshot(load_package(manifest))
     second = build_package_snapshot(load_package(manifest))
     assert first.snapshot_id == second.snapshot_id
     assert set(first.module_configs) == {"training_preset", "training_terminology"}
     assert all(config.version == "1.0.0" for config in first.module_configs.values())
-    assert str(Path.cwd()) not in first.model_dump_json()
+    assert str(REPOSITORY_ROOT) not in first.model_dump_json()
     assert (
         build_package_snapshot(restore_package_snapshot(first)).snapshot_id
         == first.snapshot_id

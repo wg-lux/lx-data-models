@@ -252,8 +252,8 @@ class TestDataLoader:
             "custom-loader-root/star_upper_gi/config.yaml"
         )
 
-    def test_non_existing_input_dir_provided(self) -> None:
-        loader = DataLoader(input_dirs=[Path("./non_existing_dir/")])
+    def test_non_existing_input_dir_provided(self, tmp_path: Path) -> None:
+        loader = DataLoader(input_dirs=[tmp_path / "non_existing_dir"])
         config_files = loader.fetch_config_yamls()
         assert config_files == []
 

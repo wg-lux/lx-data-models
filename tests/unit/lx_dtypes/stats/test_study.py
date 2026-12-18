@@ -359,17 +359,15 @@ def test_wrong_ledger_identity_rejected(
 
 
 def test_shipped_coloreg_r0_plan_evaluates_linked_polyp_size() -> None:
-    from pathlib import Path
-
     import yaml
 
     from lx_dtypes.knowledge_bases import get_packaged_knowledge_base
     from lx_dtypes.models.contracts.study_setup import StudySetupDefinition
+    from lx_dtypes.models.data_categories import DataCategory
     from lx_dtypes.models.interface.DataLoader import DataLoader
 
-    setup = StudySetupDefinition.model_validate(
-        yaml.safe_load(Path("lx_dtypes/data/studies/coloreg_resection.yml").read_text())
-    )
+    path = DataCategory.STUDIES.packaged_path() / "coloreg_resection.yml"
+    setup = StudySetupDefinition.model_validate(yaml.safe_load(path.read_text()))
     definition = next(
         cohort for cohort in setup.cohorts if cohort.definition_id == "coloreg_r0"
     ).study_metadata.analysis_definitions[0]

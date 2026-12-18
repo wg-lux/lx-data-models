@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Upgrade notes
+
+- DICOM export manifest v2 now requires JSON booleans for both deidentification
+  flags. `patient_identity_removed` must be `true`. Send integers for series and
+  instance numbers, byte sizes and masked region counts. Strings, floats and
+  booleans are rejected for these numbers. The wire format remains version 2.
+
 ## [0.9.3] - 2026-12-16
 
 ### Fixed

@@ -6,9 +6,10 @@ import pytest
 from pydantic import ValidationError
 
 from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
+from tests.paths import PACKAGE_ROOT
 
-MAIN_KNOWLEDGE_BASE_CONFIG_FILE_PATH = Path(
-    "./lx_dtypes/data/terminology/sample_knowledge_base/config.yaml"
+MAIN_KNOWLEDGE_BASE_CONFIG_FILE_PATH = (
+    PACKAGE_ROOT / "data/terminology/sample_knowledge_base/config.yaml"
 )
 
 
