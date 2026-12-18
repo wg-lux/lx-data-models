@@ -455,8 +455,11 @@ for measurements in batches:
 ```
 
 Both batch APIs preserve input order and reject the entire batch if a
-measurement is invalid. Use `validate_measurement_source(measurement, kb)`
-separately to check the original descriptor and bounds against the source KB.
+measurement is invalid. By default, the measurement's source module and version
+must match the rules. To interpret a measurement from another release, pass
+`source_kb=source_kb` to `classify_measurement`, `classify_measurements`, or
+`classify_many`. This checks the original identity, descriptor, unit and bounds
+against the supplied source KB and keeps that identity in the result.
 
 Version 1 is an **illustrative binary comparator**, not a historical ESGE release.
 Version 2 implements whole-number size groups described in the

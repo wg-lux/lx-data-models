@@ -38,6 +38,7 @@ __all__ = [
     "PTimeOffsetDataDict",
     "l_p_time_offset_ddicts",
     "l_p_time_offset_django_lookup",
+    "l_p_time_offset_django_models",
     "l_p_time_offset_lookup",
     "l_p_time_offset_models",
 ]
