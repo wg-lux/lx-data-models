@@ -22,7 +22,7 @@ from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
 from lx_dtypes.models.interface.KnowledgeBaseResolver import load_knowledge_base
 from lx_dtypes.models.model import StrictContractModel
 from lx_dtypes.numeric_classification import (
-    classify_measurement,
+    classify_measurements,
     load_numeric_classification,
     validate_measurement_source,
 )
@@ -72,7 +72,7 @@ def run_comparison(fixture_path: Path) -> list[NumericClassificationResult]:
     results: list[NumericClassificationResult] = []
     for version in ("1.0.0", "2.0.0"):
         rules = load_numeric_classification("polyp_size_category", version=version)
-        version_results = [classify_measurement(value, rules) for value in measurements]
+        version_results = classify_measurements(measurements, rules)
         if [result.choice for result in version_results] != fixture.expected_choices[
             version
         ]:

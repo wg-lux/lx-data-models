@@ -442,6 +442,22 @@ The two knowledge bases remain separate because their names overlap. Do not
 import them into one collection or overwrite an examination's original KB
 identity when computing a later interpretation.
 
+For a single batch, call `classify_measurements(measurements, rules)`. For
+repeated batches, prepare one classifier per rule release so the interval
+partition and rule digest are computed once.
+
+```python
+from lx_dtypes.numeric_classification import NumericClassifier
+
+classifier = NumericClassifier(rules)
+for measurements in batches:
+    results = classifier.classify_many(measurements)
+```
+
+Both batch APIs preserve input order and reject the entire batch if a
+measurement is invalid. Use `validate_measurement_source(measurement, kb)`
+separately to check the original descriptor and bounds against the source KB.
+
 Version 1 is an **illustrative binary comparator**, not a historical ESGE release.
 Version 2 implements whole-number size groups described in the
 [ESGE 2024 guideline](https://www.esge.com/assets/downloads/pdfs/guidelines/2024_a-2304-3219.pdf).

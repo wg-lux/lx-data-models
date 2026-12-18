@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import lru_cache
 from hashlib import sha256
@@ -580,15 +580,22 @@ def load_knowledge_base(
         ValueError: If a published report template references a validator that
             does not exist within the package and its dependencies.
     """
-    resolved_input_dirs = _resolve_input_dirs_for_identity(
-        module_name,
-        version=version,
-        input_dirs=input_dirs,
-    )
-    return _load_knowledge_base_cached(
-        module_name,
-        tuple(str(path) for path in resolved_input_dirs),
-    )
+    # Resolve the version and assemble the KB from the same discovery pass.
+    # An outer batch already owns its discovery cache.
+    with (
+        reuse_knowledge_base_config_discovery()
+        if version is not None and _discovered_roots.get() is None
+        else nullcontext()
+    ):
+        resolved_input_dirs = _resolve_input_dirs_for_identity(
+            module_name,
+            version=version,
+            input_dirs=input_dirs,
+        )
+        return _load_knowledge_base_cached(
+            module_name,
+            tuple(str(path) for path in resolved_input_dirs),
+        )
 
 
 def clear_knowledge_base_resolver_caches() -> None:

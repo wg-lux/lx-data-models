@@ -5,6 +5,7 @@ from typing import Any, Self
 import yaml
 from pydantic import AwareDatetime, ConfigDict, Field
 
+from lx_dtypes import _rust_core
 from lx_dtypes.models.model import DtypesModel
 from lx_dtypes.serialization import serialize_path
 
@@ -48,11 +49,15 @@ class AppBaseModel(DtypesModel):
         """
         path = path.expanduser().resolve()
         with path.open("r", encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            parsed = _rust_core.yaml_parse_document(f.read())
+            if parsed is not None and isinstance(parsed[0], dict):
+                data = parsed[0]
+            else:
+                # Preserve SafeLoader semantics and filename-bearing diagnostics.
+                f.seek(0)
+                data = yaml.safe_load(f)
         data["source_file"] = path
-        instance = cls.model_validate(data)
-
-        return instance
+        return cls.model_validate(data)
 
     def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         """

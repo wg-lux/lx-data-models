@@ -24,7 +24,9 @@ from lx_dtypes.models.interface.KnowledgeBaseResolver import (
     load_knowledge_base,
 )
 from lx_dtypes.numeric_classification import (
+    NumericClassifier,
     classify_measurement,
+    classify_measurements,
     load_numeric_classification,
     read_rules,
     validate_measurement_source,
@@ -127,6 +129,38 @@ def test_table4_through_registry_preserves_sources() -> None:
 def test_revised_boundaries(value: float, choice: str) -> None:
     rules = load_numeric_classification("polyp_size_category", version="2.0.0")
     assert classify_measurement(measurement(value), rules).choice == choice
+
+
+@pytest.mark.parametrize("version", ["1.0.0", "2.0.0"])
+def test_batch_matches_scalar_across_repeated_calls(version: str) -> None:
+    rules = load_numeric_classification("polyp_size_category", version=version)
+    items = [measurement(value) for value in (20, 1, 5, 6, 9, 10, 19, 20)]
+    expected = [classify_measurement(item, rules) for item in items]
+    assert classify_measurements(items, rules) == expected
+    classifier = NumericClassifier(rules)
+    assert classifier.classify_many([]) == []
+    assert (
+        classifier.classify_many(items[:3]) + classifier.classify_many(items[3:])
+        == expected
+    )
+
+
+def test_batch_revalidates_inputs_and_rejects_mixed_invalid_values() -> None:
+    rules = load_numeric_classification("polyp_size_category", version="2.0.0")
+    with pytest.raises(ValidationError):
+        NumericClassifier(rules.model_copy(update={"rules": ()}))
+    classifier = NumericClassifier(rules)
+    valid = measurement()
+    for bad, message in (
+        (measurement(5.5), "whole-number"),
+        (measurement(-1), "outside"),
+        (measurement(unit="other"), "differs"),
+        (measurement(descriptor="other"), "differs"),
+        (valid.model_copy(update={"value": float("nan")}), "finite"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            classifier.classify_many([valid, bad])
+    assert classifier.classify_many([valid]) == [classify_measurement(valid, rules)]
 
 
 def test_fractional_policy_is_explicit() -> None:

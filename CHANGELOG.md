@@ -5,7 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.9.4] - Unreleased
+
+### Added
+
+- Classify numeric measurements in batches with `classify_measurements` or
+  reuse a validated rule snapshot across batches with `NumericClassifier`.
+
+### Changed
+
+- Stream filesystem content when hashing knowledge bases, allow concurrent
+  directory scans and reuse discovery during versioned loads.
+- Reduce repeated work in exact timestamp arithmetic and frame alignment.
 
 ### Upgrade notes
 

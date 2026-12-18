@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
     "sys_platform == 'darwin'",
@@ -603,7 +603,7 @@ wheels = [
 
 [[package]]
 name = "lx-dtypes"
-version = "0.9.3"
+version = "1.9.4"
 source = { editable = "." }
 dependencies = [
     { name = "bibtexparser" },

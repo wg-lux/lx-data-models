@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from lx_dtypes.models.interface.KnowledgeBaseConfig import KnowledgeBaseConfig
@@ -22,6 +23,18 @@ class TestKnowledgeBaseConfig:
         assert kb_config.name == "lx_knowledge_base"
         assert isinstance(kb_config.depends_on, list)
         assert isinstance(kb_config.modules, list)
+
+    def test_explicit_tag_and_syntax_error_keep_file_context(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "config.yaml"
+        path.write_text("name: example\nversion: !!str 1.0\n")
+        config = KnowledgeBaseConfig.from_yaml_file(path)
+        assert config.version == "1.0"
+        assert config.source_file == path.resolve()
+        path.write_text("name: [\n")
+        with pytest.raises(yaml.YAMLError, match="config.yaml"):
+            KnowledgeBaseConfig.from_yaml_file(path)
 
     def test_creation_from_yaml_preserves_medical_field(self, tmp_path: Path) -> None:
         config_path = tmp_path / "config.yaml"

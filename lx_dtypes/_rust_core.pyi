@@ -21,6 +21,15 @@ def classify(
     whole_number: bool,
     rules: list[tuple[str, float, float | None, bool, bool]],
 ) -> int: ...
+
+class NumericPartition:
+    def __init__(
+        self,
+        fields: list[tuple[float, float | None, bool, bool]],
+        whole_number: bool,
+    ) -> None: ...
+    def classify_many(self, values: list[float]) -> list[int]: ...
+
 def rules_digest(json: bytes) -> str: ...
 def infer_package_kind(
     counts: dict[str, int],

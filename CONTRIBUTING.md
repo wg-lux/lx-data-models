@@ -71,6 +71,24 @@ participation to keep the community safe and productive.
   Build changed documentation before opening a pull request.
 - **Commits**: Keep each change focused and use a descriptive title.
 
+### Native performance checks
+
+After a locked development sync, run the benchmark on an idle machine.
+
+```bash
+uv run python scripts/benchmark_native.py --sizes 1 100 10000 --repeats 5
+```
+
+Save stdout as JSON for each build. Compare matching `median_ms` entries on
+the same machine and Python version, then inspect `samples_ms` for noise.
+Each sample measures a complete workload after a warmup. The script checks
+catalog digests, exact clock offsets and batch equality with scalar results.
+The `batch` timings include preparing the rules. The `prepared` timings reuse
+one validated classifier across batches.
+Use `--scalar-only` for older wheels without batch classification. Timing
+differences are advisory. For graph workloads use
+`uv run python scripts/benchmark_graph_resolution.py`.
+
 ### Package Boundary Rules
 
 Use public package imports in consuming applications. Keep fixtures and example

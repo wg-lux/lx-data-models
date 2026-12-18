@@ -185,6 +185,9 @@ def test_variable_frame_rate_uses_actual_presentation_timestamps() -> None:
 def test_clock_drift_interpolates_between_anchors_and_inverts_exactly() -> None:
     sync = _sync([(0, 5000), (1000, 15010), (2000, 25000)])
 
+    for tick in (0, Fraction(1, 3), 1000, Fraction(3001, 3), 2000):
+        mapped = recording_to_electrical_ticks(sync, tick)
+        assert electrical_to_recording_ticks(sync, mapped) == tick
     assert recording_to_electrical_ticks(sync, 500) == Fraction(10005)
     assert recording_to_electrical_ticks(sync, 1500) == Fraction(20005)
     assert electrical_to_recording_ticks(sync, 10005) == 500
@@ -193,6 +196,20 @@ def test_clock_drift_interpolates_between_anchors_and_inverts_exactly() -> None:
         recording_to_electrical_ticks(sync, 2001)
     with pytest.raises(ElectricalAlignmentError, match="outside the measured"):
         electrical_to_recording_ticks(sync, 4999)
+
+
+def test_frame_windows_share_exact_boundaries_across_clock_drift() -> None:
+    sync = _sync([(0, 5000), (80, 5801), (200, 7000)])
+    result = align_electrosurgical_measurements(
+        _proof(sync=sync), _series(), _profile(), recording_end_timestamp=200
+    )
+    assert [(f.sample_start_index, f.sample_end_index) for f in result.frames] == [
+        (0, 41),
+        (41, 81),
+        (81, 121),
+        (121, 161),
+        (161, 200),
+    ]
 
 
 def test_decimation_extends_windows_over_dropped_recording_frames() -> None:

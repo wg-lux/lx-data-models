@@ -55,7 +55,7 @@ def _write_kb_root(root: Path, *, module_name: str, version: str) -> None:
 def test_versioned_loads_share_config_discovery_within_a_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("first", "second"):
+    for name in ("first", "second", "single"):
         _write_kb_root(tmp_path, module_name=name, version="1.0.0")
     scans: list[list[Path]] = []
     original = DataLoader.fetch_config_yamls
@@ -65,6 +65,10 @@ def test_versioned_loads_share_config_discovery_within_a_batch(
         return original(loader)
 
     monkeypatch.setattr(DataLoader, "fetch_config_yamls", record_scan)
+    load_knowledge_base("single", version="1.0.0", input_dirs=[tmp_path])
+    assert scans == [[tmp_path]]
+    scans.clear()
+
     with reuse_knowledge_base_config_discovery():
         for name in ("first", "second"):
             kb = load_knowledge_base(name, version="1.0.0", input_dirs=[tmp_path])

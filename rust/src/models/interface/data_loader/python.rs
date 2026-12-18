@@ -109,7 +109,8 @@ fn data_loader_fetch_config_yamls(
     py: Python<'_>,
     input_dirs: Vec<PathBuf>,
 ) -> PyResult<Vec<PathBuf>> {
-    super::fetch_config_yamls(&input_dirs).map_err(|error| to_py_err(py, error))
+    py.detach(|| super::fetch_config_yamls(&input_dirs))
+        .map_err(|error| to_py_err(py, error))
 }
 
 #[pyfunction]
@@ -117,7 +118,8 @@ fn data_loader_resolve_config_files(
     py: Python<'_>,
     config_files: Vec<PathBuf>,
 ) -> PyResult<Vec<PathBuf>> {
-    super::resolve_config_files(&config_files).map_err(|error| to_py_err(py, error))
+    py.detach(|| super::resolve_config_files(&config_files))
+        .map_err(|error| to_py_err(py, error))
 }
 
 #[pyfunction(signature = (input_dirs, catalog, module_name, context, relation_name))]

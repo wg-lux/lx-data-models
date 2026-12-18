@@ -17,6 +17,9 @@ entrypoints:
 - name: Standardized demo export
   file: usage_example.py
   purpose: Regenerate complete CSV tables from the synthetic STAR upper-GI ledger
+- name: Native performance benchmarks
+  file: benchmark_native.py
+  purpose: Compare clock offsets, catalog hashing and scalar and batch classification on checked inputs.
 - name: Release wheel verification
   file: verify_wheel.py
   purpose: Verify packaged resources, Python entry points and the native extension.
