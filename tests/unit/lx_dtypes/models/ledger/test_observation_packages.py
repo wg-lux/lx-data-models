@@ -155,8 +155,8 @@ def test_django_roundtrip_and_registry(
 def test_time_offset_django_exports_match_registry() -> None:
     from lx_dtypes.models.ledger import L_MODELS_DJANGO, ledger_models_django_lookup
 
-    exports: dict[str, object] = {}
-    exec("from lx_dtypes.models.ledger.p_time_offset import *", exports)
+    package = importlib.import_module("lx_dtypes.models.ledger.p_time_offset")
+    exports = {name: getattr(package, name) for name in package.__all__}
     model: type[L_MODELS_DJANGO] = ledger_models_django_lookup["PTimeOffset"]
     assert exports["l_p_time_offset_django_models"] is model
     assert model in get_args(L_MODELS_DJANGO)
