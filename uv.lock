@@ -603,7 +603,7 @@ wheels = [
 
 [[package]]
 name = "lx-dtypes"
-version = "1.9.4"
+version = "0.9.4"
 source = { editable = "." }
 dependencies = [
     { name = "bibtexparser" },
