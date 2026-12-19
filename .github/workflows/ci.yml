@@ -2,8 +2,8 @@ name: Lint and Test
 
 on:
   push:
+    # Not main: the daily promotion moves main to commits already tested here.
     branches:
-      - main
       - dev
       - prototype
   pull_request:
