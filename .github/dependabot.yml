@@ -1,3 +1,4 @@
+# Updates target prototype and reach main through promotion (BRANCHING.md).
 version: 2
 updates:
   - package-ecosystem: "uv"
@@ -12,6 +13,10 @@ updates:
     labels:
       - "dependencies"
       - "automation"
+    # Security updates are turned off (they always target main); these weekly
+    # updates, including indirect dependencies, carry the vulnerability fixes.
+    allow:
+      - dependency-type: "all"
     groups:
       runtime-deps:
         dependency-type: "production"
