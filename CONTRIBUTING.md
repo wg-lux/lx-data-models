@@ -184,13 +184,14 @@ migrations and `py.typed` remain part of the library.
    This checks archive boundaries, migration and terminology integrity, report
    templates, and metadata. CI runs the same checks before release. Only use the
    two artifacts for the intended version; `dist/` can contain older builds.
-4. Merge the reviewed release pull request into `main` with a merge commit.
-   Tag that commit with `vX.Y.Z` and push the tag. Publish its GitHub release to
+4. Merge the reviewed release pull request into `prototype`. Wait for the
+   daily promotion, or run the `Daily promotion` workflow by hand, until `main`
+   contains it ([BRANCHING.md](BRANCHING.md#releases)). Tag the commit `main`
+   points to with `vX.Y.Z` and push the tag. Publish its GitHub release to
    trigger the [Publish workflow](.github/workflows/publish.yml).
 5. Verify the source distribution and CPython 3.12 wheels for Linux and macOS
    on x86-64 and ARM64 reached TestPyPI and PyPI. Manual runs build and check
    the artifacts with an optional TestPyPI upload.
-6. Merge `main` back into `prototype` so the next release includes these changes.
 
 ## Need Help?
 
