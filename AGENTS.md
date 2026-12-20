@@ -75,8 +75,8 @@ Report what passed, what failed, and any remaining compatibility risk.
 
 ## Documentation governance
 
-Cross-repository documentation policy is maintained in
-`/home/admin/endoreg-db/quality/documentation_governance.yml` and readiness in
-`/home/admin/endoreg-db/feature-tracking/Documentation.yml`. New documentation
-must have a clear owner and canonical topic. Merge or replace duplicate guides
-instead of allowing multiple pages to claim the same contract.
+Cross-repository documentation rules and the canonical-topic registry live in
+the ecosystem hub:
+[documentation governance](https://wg-lux.github.io/lx-ecosystem/maintenance/documentation-governance).
+New documentation must have a clear owner and canonical topic. Merge or replace
+duplicate guides instead of allowing multiple pages to claim the same contract.
