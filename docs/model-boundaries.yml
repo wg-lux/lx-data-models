@@ -37,7 +37,8 @@ extra_field_exceptions:
   policy: ignore
   models:
   - ReportTemplateBuilderSection
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
+  reason: &existing_wire_contract >-
+    Retained explicit projection/extension behavior of the existing wire contract. New canonical
     records use closed model profiles.
 - path: lx_dtypes/knowledge_base_registry.py
   policy: allow
@@ -55,14 +56,12 @@ extra_field_exceptions:
   policy: ignore
   models:
   - AiModelSerializerOutputPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/assessment.py
   policy: ignore
   models:
   - AssessmentRecord
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/authz.py
   policy: ignore
   models:
@@ -82,14 +81,12 @@ extra_field_exceptions:
   policy: allow
   models:
   - UploadProvenancePayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/legacy_data_import.py
   policy: ignore
   models:
   - LegacyImageImportRowPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/llm_extractor.py
   policy: ignore
   models:
@@ -97,8 +94,7 @@ extra_field_exceptions:
   - LLMEvaluationResultPayload
   - LLMFrameDataPayload
   - LLMTemporalAnalysisPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/management_command.py
   policy: ignore
   models:
@@ -130,21 +126,20 @@ extra_field_exceptions:
   - ValidateVideoFileStatusPayload
   - ValidateVideoFilesCommandOptionsPayload
   - VerboseManagementCommandOptionsPayload
-  reason: Legacy Django command projections ignore unrelated command options; training-result metadata
+  reason: &legacy_command_options >-
+    Legacy Django command projections ignore unrelated command options; training-result metadata
     is extensible.
 - path: lx_dtypes/models/contracts/management_command.py
   policy: allow
   models:
   - ModelTrainingResultPayload
-  reason: Legacy Django command projections ignore unrelated command options; training-result metadata
-    is extensible.
+  reason: *legacy_command_options
 - path: lx_dtypes/models/contracts/media_streaming.py
   policy: ignore
   models:
   - FfmpegStreamInfo
   - FfmpegStreamProbeEntry
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/patient_examination_report.py
   policy: ignore
   models:
@@ -152,8 +147,7 @@ extra_field_exceptions:
   - PatientExaminationReportSubmissionPayload
   - ReportSegmentFrameSelectionPayload
   - SegmentFrameSelectorQueryPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/pdf_file.py
   policy: ignore
   models:
@@ -162,48 +156,41 @@ extra_field_exceptions:
   - PdfFilePayload
   - PdfFileProcessingStatePayload
   - PdfFileStoragePayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/text_anonymization.py
   policy: ignore
   models:
   - LLMMetadataPayload
   - TextAnonymizationMeta
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_ai_labels.py
   policy: ignore
   models:
   - VideoAiLabelNamePayload
   - VideoAiLabelRenamePayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_ai_labels.py
   policy: allow
   models:
   - VideoAiRerunPredictionRequestPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_correction.py
   policy: ignore
   models:
   - VideoCorrectionApplyMaskPayload
   - VideoCorrectionFrameRemovalPayload
   - VideoCorrectionRoiPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_examination.py
   policy: ignore
   models:
   - VideoExaminationListQueryPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_export.py
   policy: ignore
   models:
   - VideoAnnotationExportRequestPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_file.py
   policy: ignore
   models:
@@ -211,22 +198,19 @@ extra_field_exceptions:
   - VideoFilePayload
   - VideoFileStoragePayload
   - VideoFileTechnicalMetadataPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_frame_box_annotations.py
   policy: ignore
   models:
   - VideoPhiFrameObservationPayload
   - VideoPhiRegionPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_reimport.py
   policy: allow
   models:
   - VideoReimportApiResponsePayload
   - VideoReimportRequestPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_segments.py
   policy: ignore
   models:
@@ -241,21 +225,18 @@ extra_field_exceptions:
   - SegmentPredictionImportPayload
   - SegmentValidationPayload
   - SegmentValidationStatusPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_segments.py
   policy: allow
   models:
   - SegmentCrudPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/contracts/video_temporal_inference.py
   policy: ignore
   models:
   - TemporalInferenceHistoryConfigPayload
   - TemporalInferenceHistoryResultPayload
-  reason: Retained explicit projection/extension behavior of the existing wire contract. New canonical
-    records use closed model profiles.
+  reason: *existing_wire_contract
 - path: lx_dtypes/models/meta/ReportMeta.py
   policy: allow
   models:

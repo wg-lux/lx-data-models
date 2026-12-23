@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict, Union
 
+from .. import _django_export
 from .DataDict import PIndicationClassificationDescriptorDataDict
 from .Pydantic import PIndicationClassificationDescriptor
 
@@ -56,20 +57,9 @@ __all__ = [
 
 
 def __getattr__(name: str) -> object:
-    if name not in {
-        "PIndicationClassificationDescriptorDjango",
-        "l_p_indication_classification_descriptor_django_lookup",
-        "l_p_indication_classification_descriptor_django_models",
-    }:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from .Django import PIndicationClassificationDescriptorDjango
-
-    exports: dict[str, object] = {
-        "PIndicationClassificationDescriptorDjango": PIndicationClassificationDescriptorDjango,
-        "l_p_indication_classification_descriptor_django_lookup": LPIndicationClassificationDescriptorDjangoLookupType(
-            PIndicationClassificationDescriptor=PIndicationClassificationDescriptorDjango
-        ),
-        "l_p_indication_classification_descriptor_django_models": PIndicationClassificationDescriptorDjango,
-    }
-    globals().update(exports)
-    return exports[name]
+    return _django_export(
+        globals(),
+        name,
+        PIndicationClassificationDescriptor,
+        "l_p_indication_classification_descriptor",
+    )

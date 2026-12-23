@@ -33,8 +33,6 @@ class ModelMetaConfigData(TypedDict):
 
 
 def _coerce_float(value: object) -> float:
-    if isinstance(value, bool):
-        return float(int(value))
     if isinstance(value, (int, float)):
         return float(value)
     if isinstance(value, str):
@@ -46,8 +44,6 @@ def _coerce_float(value: object) -> float:
 
 
 def _coerce_int(value: object) -> int:
-    if isinstance(value, bool):
-        return int(value)
     if isinstance(value, int):
         return int(value)
     if isinstance(value, float):
@@ -62,19 +58,25 @@ def _coerce_int(value: object) -> int:
     raise ValueError("value must be an integer")
 
 
-class ModelMetaInferenceDatasetConfigPayload(FrozenContractModel):
+def _axes_triplet(value: object) -> tuple[int, int, int]:
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        return (
+            _coerce_int(value[0]),
+            _coerce_int(value[1]),
+            _coerce_int(value[2]),
+        )
+    raise ValueError("axes must contain exactly three integer values")
+
+
+class _InferenceImageConfig(FrozenContractModel):
     mean: tuple[float, float, float]
     std: tuple[float, float, float]
     size_x: int = Field(ge=1)
     size_y: int = Field(ge=1)
-    axes: tuple[int, int, int]
 
     @field_validator("mean", "std", mode="before")
     @classmethod
-    def _normalize_float_triplet(
-        cls,
-        value: list[object] | tuple[object, ...],
-    ) -> tuple[float, float, float]:
+    def _normalize_float_triplet(cls, value: object) -> tuple[float, float, float]:
         if isinstance(value, (list, tuple)) and len(value) == 3:
             return (
                 _coerce_float(value[0]),
@@ -83,19 +85,14 @@ class ModelMetaInferenceDatasetConfigPayload(FrozenContractModel):
             )
         raise ValueError("mean/std must contain exactly three numeric values")
 
+
+class ModelMetaInferenceDatasetConfigPayload(_InferenceImageConfig):
+    axes: tuple[int, int, int]
+
     @field_validator("axes", mode="before")
     @classmethod
-    def _normalize_axes(
-        cls,
-        value: list[object] | tuple[object, ...],
-    ) -> tuple[int, int, int]:
-        if isinstance(value, (list, tuple)) and len(value) == 3:
-            return (
-                _coerce_int(value[0]),
-                _coerce_int(value[1]),
-                _coerce_int(value[2]),
-            )
-        raise ValueError("axes must contain exactly three integer values")
+    def _normalize_axes(cls, value: object) -> tuple[int, int, int]:
+        return _axes_triplet(value)
 
 
 class ModelMetaConfigPayload(FrozenContractModel):

@@ -135,3 +135,24 @@ def test_cache_validation_variants_preserve_required_count_and_strictness() -> N
                         **extra,
                     }
                 )
+
+
+def test_inference_configs_share_coercion_but_keep_their_axis_types() -> None:
+    from lx_dtypes.models.contracts.ai_prediction import AiPredictionConfigPayload
+    from lx_dtypes.models.contracts.model_meta import (
+        ModelMetaInferenceDatasetConfigPayload,
+    )
+
+    image = {"mean": ["0.1", 0, True], "std": (1, 1, 1), "size_x": 4, "size_y": 4}
+    prediction = {"batchsize": 2, "num_workers": 0, "labels": ["sample"]}
+    for model, extra, axes in (
+        (ModelMetaInferenceDatasetConfigPayload, {}, (1, 2, 0)),
+        (AiPredictionConfigPayload, prediction, [1, 2, 0]),
+    ):
+        data = {**image, **extra, "axes": [True, "2.0", 0]}
+        result = model.model_validate(data)
+        assert result.mean == (0.1, 0.0, 1.0)
+        assert result.axes == axes
+        for bad in ({"std": [1, 2]}, {"axes": [0, 1.5, 2]}, {"mean": [" ", 1, 2]}):
+            with pytest.raises(ValidationError):
+                model.model_validate({**data, **bad})

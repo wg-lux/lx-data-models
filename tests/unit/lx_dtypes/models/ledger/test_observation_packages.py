@@ -152,6 +152,27 @@ def test_django_roundtrip_and_registry(
     assert type(observation).model_validate(stored_again.ddict) == restored
 
 
+def test_single_observation_adapters_match_registry() -> None:
+    from lx_dtypes.models.ledger import ledger_models_django_lookup
+
+    for key, adapter in ledger_models_django_lookup.items():
+        assert isinstance(adapter, type)
+        package_name = adapter.__module__.rsplit(".", 1)[0]
+        if ".p_" not in package_name or package_name.endswith(
+            ".p_electrical_application"
+        ):
+            continue
+        package = importlib.import_module(package_name)
+        (lookup,) = (
+            name for name in package.__all__ if name.endswith("_django_lookup")
+        )
+        assert getattr(package, lookup) == {key: adapter}
+        assert getattr(package, lookup.replace("_lookup", "_models")) is adapter
+        assert vars(package)[adapter.__name__] is adapter
+        with pytest.raises(AttributeError, match="unknown_adapter"):
+            _ = package.unknown_adapter
+
+
 def test_time_offset_django_exports_match_registry() -> None:
     from lx_dtypes.models.ledger import L_MODELS_DJANGO, ledger_models_django_lookup
 
@@ -171,3 +192,22 @@ def test_electrical_application_exports_resolve_after_django_setup() -> None:
     assert package.l_p_electrical_application_django_models == (
         package.PElectricalApplicationDjango | package.PElectricalCurveComparisonDjango
     )
+
+
+def test_video_contract_preserves_both_ledger_models() -> None:
+    from lx_dtypes.models.contracts.video_file import VideoFilePayload
+    from lx_dtypes.models.ledger.video_file import SerializedVideoFile, VideoFile
+
+    time = datetime(2026, 1, 1, tzinfo=UTC)
+    payload = VideoFilePayload(
+        raw_video_hash="synthetic",
+        uploaded_at=time,
+        date_created=time,
+        date_modified=time,
+    )
+    video = VideoFile.from_contract(payload)
+    serialized = SerializedVideoFile.from_contract(payload.model_dump())
+    assert type(video.serialized_model) is type(serialized) is SerializedVideoFile
+    assert video.serialized_ddict_class is serialized.ddict_class
+    assert video.sequences is not serialized.sequences
+    assert video.to_contract() == serialized.to_contract() == payload

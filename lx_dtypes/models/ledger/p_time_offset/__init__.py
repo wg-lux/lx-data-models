@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict, Union
 
+from .. import _django_export
 from .DataDict import PTimeOffsetDataDict
 from .Pydantic import PTimeOffset
 
@@ -45,20 +46,4 @@ __all__ = [
 
 
 def __getattr__(name: str) -> object:
-    if name not in {
-        "l_p_time_offset_django_models",
-        "l_p_time_offset_django_lookup",
-        "PTimeOffsetDjango",
-    }:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from .Django import PTimeOffsetDjango
-
-    exports: dict[str, object] = {
-        "PTimeOffsetDjango": PTimeOffsetDjango,
-        "l_p_time_offset_django_lookup": LPTimeOffsetDjangoLookupType(
-            PTimeOffset=PTimeOffsetDjango
-        ),
-        "l_p_time_offset_django_models": PTimeOffsetDjango,
-    }
-    globals().update(exports)
-    return exports[name]
+    return _django_export(globals(), name, PTimeOffset, "l_p_time_offset")

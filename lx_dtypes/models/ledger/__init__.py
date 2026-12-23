@@ -53,3 +53,25 @@ def __getattr__(name: str) -> Any:
 
 def __dir__() -> list[str]:
     return sorted(set(globals()) | set(__all__))
+
+
+def _django_export(
+    namespace: dict[str, object], name: str, model: type, prefix: str
+) -> object:
+    """Resolve and cache the three exports of a single-adapter ledger package."""
+    package = str(namespace["__name__"])
+    adapter_name = f"{model.__name__}Django"
+    lookup_name = f"{prefix}_django_lookup"
+    models_name = f"{prefix}_django_models"
+    if name not in {adapter_name, lookup_name, models_name}:
+        raise AttributeError(f"module {package!r} has no attribute {name!r}")
+
+    adapter = getattr(import_module(".Django", package), adapter_name)
+    namespace.update(
+        {
+            adapter_name: adapter,
+            lookup_name: {model.__name__: adapter},
+            models_name: adapter,
+        }
+    )
+    return namespace[name]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -8,47 +8,15 @@ from pydantic import ConfigDict, Field, field_validator
 
 from lx_dtypes.models.model import DtypesRootModel, FrozenContractModel
 
+from .model_meta import _axes_triplet, _InferenceImageConfig
+
 type JsonPath = str
 type ActivationCallable = Callable[[float], float]
 
 
-def _coerce_float(value: object) -> float:
-    if isinstance(value, bool):
-        return float(int(value))
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("value cannot be blank")
-        return float(stripped)
-    raise ValueError("value must be numeric")
-
-
-def _coerce_int(value: object) -> int:
-    if isinstance(value, bool):
-        return int(value)
-    if isinstance(value, (int,)):
-        return int(value)
-    if isinstance(value, float):
-        if not value.is_integer():
-            raise ValueError("value must be an integer")
-        return int(value)
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("value cannot be blank")
-        return int(float(stripped)) if "." in stripped else int(stripped)
-    raise ValueError("value must be an integer")
-
-
-class AiPredictionConfigPayload(FrozenContractModel):
+class AiPredictionConfigPayload(_InferenceImageConfig):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    mean: tuple[float, float, float]
-    std: tuple[float, float, float]
-    size_x: int = Field(ge=1)
-    size_y: int = Field(ge=1)
     axes: list[int] = Field(
         default_factory=lambda: [2, 0, 1], min_length=3, max_length=3
     )
@@ -57,30 +25,10 @@ class AiPredictionConfigPayload(FrozenContractModel):
     activation: ActivationCallable | None = None
     labels: list[str]
 
-    @field_validator("mean", "std", mode="before")
-    @classmethod
-    def _normalize_float_triplet(
-        cls,
-        value: Sequence[object],
-    ) -> tuple[float, float, float]:
-        if isinstance(value, (list, tuple)) and len(value) == 3:
-            return (
-                _coerce_float(value[0]),
-                _coerce_float(value[1]),
-                _coerce_float(value[2]),
-            )
-        raise ValueError("mean/std must contain exactly three numeric values")
-
     @field_validator("axes", mode="before")
     @classmethod
-    def _normalize_axes(cls, value: Sequence[object]) -> list[int]:
-        if isinstance(value, (list, tuple)) and len(value) == 3:
-            return [
-                _coerce_int(value[0]),
-                _coerce_int(value[1]),
-                _coerce_int(value[2]),
-            ]
-        raise ValueError("axes must contain exactly three integer values")
+    def _normalize_axes(cls, value: object) -> list[int]:
+        return list(_axes_triplet(value))
 
 
 class AiPredictionResultPayload(FrozenContractModel):
